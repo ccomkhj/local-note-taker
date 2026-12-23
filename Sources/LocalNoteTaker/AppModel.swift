@@ -20,7 +20,8 @@ final class AppModel: ObservableObject {
     var showNote: (UUID) -> Void = { _ in }
     private var watching: Set<AnyCancellable> = []
 
-    init(settings: Settings = Settings(), dataFolder: URL? = nil) {
+    init(settings given: Settings? = nil, dataFolder: URL? = nil) {
+        let settings = given ?? Settings()
         self.settings = settings
         let data = dataFolder ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Local Note Taker", isDirectory: true)

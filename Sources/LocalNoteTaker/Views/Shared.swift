@@ -16,7 +16,7 @@ struct Avatar: View {
     var color: Color
     var size: CGFloat = 26
     private var initials: String {
-        if let n = name.wholeMatch(of: /Speaker (\d+)/) { return String(n.1) }
+        if name.hasPrefix("Speaker "), let n = Int(name.dropFirst(8)) { return String(n) }
         return name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
     }
     var body: some View {

@@ -63,10 +63,10 @@ final class TrackPipe: @unchecked Sendable {
             var peak: Float = 0
             for v in x { peak = max(peak, abs(v)) }
             // -60…0 dB on a 0…1 scale
-            let l = max(0, min(1, 1 + log10(max(peak, 1e-6)) / 3))
+            let sound = peak > 0, l = max(0, min(1, 1 + log10(max(peak, 1e-6)) / 3))
             levelLock.withLock {
                 $0.level = max(l, $0.level * 0.85)
-                if peak > 0 { $0.heardAt = hostTime }
+                if sound { $0.heardAt = hostTime }
             }
         }
     }

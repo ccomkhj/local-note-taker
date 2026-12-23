@@ -64,7 +64,7 @@ public enum TurnBuilder {
         return clean(s)
     }
 
-    static func needsSpace(_ left: String, _ right: String) -> Bool {
+    public static func needsSpace(_ left: String, _ right: String) -> Bool {
         guard let a = left.last, let b = right.first else { return false }
         return !a.isWhitespace && !b.isWhitespace && !(isUnspaced(a) || isUnspaced(b))
     }

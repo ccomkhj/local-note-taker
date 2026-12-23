@@ -38,6 +38,8 @@ final class TrackPipe: @unchecked Sendable {
     private var isEnding = false
     private var lastWordEnd = 0.0
 
+    /// When the recognizer last gave a sign of life.
+    private let progressAt = OSAllocatedUnfairLock(initialState: 0.0)
     private let levelLock = OSAllocatedUnfairLock(initialState: (level: Float(0), heardAt: -1.0, isMuted: false, loud: 0.0))
     /// While muted, the track goes on in silence.
     var isMuted: Bool {
@@ -56,7 +58,10 @@ final class TrackPipe: @unchecked Sendable {
     init(name: String, origin: Double, model: VoiceModel?, onUpdate: @escaping @Sendable (Update) async -> Void, onPartial: @escaping @Sendable (String) -> Void) {
         self.origin = origin
         self.onUpdate = onUpdate
-        self.onPartial = onPartial
+        self.onPartial = { [progressAt] s in
+            progressAt.withLock { $0 = HostClock.now }
+            onPartial(s)
+        }
         self.model = model
         voices = model.map { SpeakerSeparator(model: $0) }
         queue = DispatchQueue(label: "track.\(name)", qos: .userInitiated)
@@ -162,7 +167,31 @@ final class TrackPipe: @unchecked Sendable {
             defer { self.recognizer = nil }
             return self.recognizer
         }
-        if let old, await !old.finish() { await onQueue { self.replayUnfinished() } }
+        if let old, await !finish(old) {
+            await onQueue {
+                self.oldestValid = self.generation
+                self.replayUnfinished()
+            }
+        }
+    }
+
+    /// Like `finish`, but gives up on a recognizer that has gone silent: a failed one may never answer.
+    private func finish(_ r: any Recognizer) async -> Bool {
+        let result = OSAllocatedUnfairLock<Bool?>(initialState: nil)
+        Task {
+            let ok = await r.finish()
+            result.withLock { $0 = ok }
+        }
+        progressAt.withLock { $0 = HostClock.now }
+        while true {
+            if let ok = result.withLock({ $0 }) { return ok }
+            if HostClock.now - progressAt.withLock({ $0 }) > 10 {
+                log.error("recognizer hangs, giving up on it")
+                Task { await r.cancel() }
+                return false
+            }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
     }
 
     func receive(_ x: [Float], hostTime: Double) {
@@ -188,6 +217,7 @@ final class TrackPipe: @unchecked Sendable {
     }
 
     private func finished(_ raw: [Word], offset: Double, from id: Int) async {
+        progressAt.withLock { $0 = HostClock.now }
         let (punctuation, phrase) = Word.attachPunctuation(raw)
         let words = phrase.map { Word($0.text, $0.start + offset, $0.end + offset) }
         guard !words.isEmpty || !punctuation.isEmpty else { return }
@@ -208,7 +238,7 @@ final class TrackPipe: @unchecked Sendable {
         await onQueue { self.isEnding = true }
         await endRecognizer()
         // Anything left over comes from a recognizer that failed or never got to start.
-        for attempt in 0..<8 {
+        for attempt in 0..<4 {
             guard await onQueue({ self.waiting.contains { abs($0) > 0.001 } }) else { return }
             if attempt > 0 { try? await Task.sleep(for: .seconds(1)) }
             do { try await openRecognizer() } catch { continue }

@@ -47,6 +47,7 @@ jobs:
       - name: Install it like a user would
         if: ${{ !cancelled() && matrix.os != 'macos-26-intel' }}
         run: |
+          defaults delete com.localnotetaker.app || true # as on a new Mac
           ./install.sh && sleep 5 && pgrep -fl "/Applications/Local Note Taker.app"
           ./install.sh && sleep 5 && pgrep -fl "/Applications/Local Note Taker.app"
           screencapture -x build/screenshots/first-run.png || true

@@ -386,7 +386,7 @@ final class Recorder: ObservableObject {
                 waiting -= 1
             }
         }
-        while waiting > 0, HostClock.now - lastUpdate < 20 { try? await Task.sleep(for: .milliseconds(30)) }
+        while waiting > 0, HostClock.now - lastUpdate < 45 { try? await Task.sleep(for: .milliseconds(30)) }
         if waiting > 0 { log.error("recognizer didn't finish") }
     }
 

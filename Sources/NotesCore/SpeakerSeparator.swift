@@ -9,6 +9,8 @@ public final class SpeakerSeparator {
     public struct Tuning: Sendable {
         /// Groups more similar than this are the same person.
         public var mergeThreshold: Float = 0.5
+        /// The same for the average voices of whole groups, which are much less noisy.
+        public var sameVoice: Float = 0.68
         /// Live: a phrase less similar than this to every known voice starts a new speaker.
         public var liveThreshold: Float = 0.45
         /// Voices heard for less than this in total are folded into the closest other voice.
@@ -16,7 +18,7 @@ public final class SpeakerSeparator {
         public var window = 1.5
         public var hop = 0.75
         /// How strongly to resist changing speaker between neighbouring windows.
-        public var switchPenalty: Float = 0.2
+        public var switchPenalty: Float = 0.1
         public init() {}
     }
 
@@ -134,15 +136,17 @@ public final class SpeakerSeparator {
         for _ in 0..<4 {
             path = smooth(ws, centers)
             // Re-estimate each voice; drop the ones that turned out to be next to nothing.
-            var kept: [[Float]] = [], dropped = false
+            var kept: [([Float], Double)] = [], dropped = false
             for k in centers.indices {
                 let mine = ws.indices.filter { path[$0] == k }
                 let secs = speechSeconds(mine.map { ws[$0] })
                 if centers.count > 1, secs < min(tuning.minSpeakerSeconds, speechSeconds(ws) * 0.15) { dropped = true; continue }
-                kept.append(Vec.weightedMean(mine.map { (ws[$0].voice, ws[$0].length) }))
+                kept.append((Vec.weightedMean(mine.map { (ws[$0].voice, ws[$0].length) }), secs))
             }
-            if kept.isEmpty { kept = [Vec.weightedMean(ws.map { ($0.voice, $0.length) })] }
-            centers = kept
+            if kept.isEmpty { kept = [(Vec.weightedMean(ws.map { ($0.voice, $0.length) }), 1)] }
+            let joined = join(kept)
+            dropped = dropped || joined.count < kept.count
+            centers = joined
             if dropped { path = smooth(ws, centers) }
         }
         path = smooth(ws, centers)
@@ -157,6 +161,19 @@ public final class SpeakerSeparator {
         }
         assignment = assignment.map { order[$0]! }
         return Result(assignment: assignment, voices: voices)
+    }
+
+    /// Groups whose average voices are nearly the same are one person split in two.
+    private func join(_ groups: [([Float], Double)]) -> [[Float]] {
+        var g = groups
+        while g.count > 1 {
+            var best: Float = -2, a = 0, b = 0
+            for i in g.indices { for j in 0..<i { let s = Vec.dot(g[i].0, g[j].0); if s > best { best = s; a = j; b = i } } }
+            if best < tuning.sameVoice { break }
+            g[a] = (Vec.weightedMean([g[a], g[b]]), g[a].1 + g[b].1)
+            g.remove(at: b)
+        }
+        return g.map(\.0)
     }
 
     /// Covered time, counting overlapping windows once.

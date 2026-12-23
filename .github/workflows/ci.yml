@@ -22,13 +22,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        with:
-          path: .build
-          key: ${{ matrix.os }}-${{ hashFiles('Package.swift') }}-${{ github.sha }}
-          restore-keys: ${{ matrix.os }}-${{ hashFiles('Package.swift') }}-
       - name: Build the app
-        run: scripts/build-app.sh
+        timeout-minutes: 12
+        run: |
+          (sleep 300; echo "::warning::still compiling after 5 minutes"; ps axo pid,etime,time,command | grep [s]wift | cut -c1-200
+           for p in $(pgrep swift-frontend); do sample $p 5 2>/dev/null | grep -v "^ *$" | head -150; done) & watcher=$!
+          scripts/build-app.sh; kill $watcher
       - name: Capture sound for real
         run: scripts/ci-capture-test.sh
       - name: Use the app

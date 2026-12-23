@@ -90,9 +90,7 @@ final class Recorder: ObservableObject {
         lastSystemWord = 0
         playingSilentlySince = nil
         origin = HostClock.now
-        let app = CallApps.current()
-        sawCall = app != nil
-        var t = Transcript(title: "", startedAt: Date(), app: app, locale: settings.language)
+        var t = Transcript(title: "", startedAt: Date(), locale: settings.language)
         t.refreshTitle()
         transcript = t
         activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Taking notes")
@@ -108,6 +106,11 @@ final class Recorder: ObservableObject {
             for (track, url) in fileSources { try? FilePlayer.play(url, into: pipes[track]!, origin: origin) }
         } else {
             await openCaptures()
+            if let app = await Task.detached(operation: { CallApps.current() }).value {
+                sawCall = true
+                transcript?.app = app
+                transcript?.refreshTitle()
+            }
         }
         startTicker()
 

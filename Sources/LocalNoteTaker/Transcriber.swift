@@ -41,7 +41,7 @@ final class Transcriber: Recognizer, @unchecked Sendable {
         format = f
         converter = f == source ? nil : AVAudioConverter(from: source, to: f)
         (input, feedInput) = AsyncStream.makeStream()
-        analyzer = SpeechAnalyzer(modules: [module], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
+        analyzer = SpeechAnalyzer(modules: [module], options: .init(priority: .userInitiated, modelRetention: .lingering))
         if !vocabulary.isEmpty {
             let c = AnalysisContext()
             c.contextualStrings[.general] = vocabulary

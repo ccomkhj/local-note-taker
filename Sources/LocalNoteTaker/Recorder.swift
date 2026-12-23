@@ -11,7 +11,8 @@ final class Recorder: ObservableObject {
     /// Words still being recognized, shown greyed out.
     @Published private(set) var partial: [Track: String] = [:]
     @Published private(set) var elapsed = 0.0
-    @Published private(set) var levels: [Track: Float] = [:]
+    /// Separate from the rest because it changes ten times a second.
+    let meters = Meters()
     /// Something the user should know while recording, such as a missing permission.
     @Published private(set) var notice: Notice?
     /// Seconds until the recording stops because the call is over; nil when it isn't.
@@ -19,6 +20,10 @@ final class Recorder: ObservableObject {
 
     enum Notice: Equatable {
         case noSystemAudio, noMicrophone, downloading(Double), failed(String)
+    }
+
+    @MainActor final class Meters: ObservableObject {
+        @Published fileprivate(set) var levels: [Track: Float] = [:]
     }
 
     private let settings: Settings
@@ -43,6 +48,8 @@ final class Recorder: ObservableObject {
     private var callGoneSince: Double?
     private var keepGoing = false
     private var lastSystemWord = 0.0
+    private var lastUpdate = 0.0
+    private var lastReopen = 0.0
     private var playingSilentlySince: Double?
 
     init(settings: Settings, store: NoteStore, model: VoiceModel?) {
@@ -71,7 +78,7 @@ final class Recorder: ObservableObject {
         stopRequested = false
         notice = nil
         partial = [:]
-        levels = [:]
+        meters.levels = [:]
         elapsed = 0
         micWords = []
         systemWords = []
@@ -92,7 +99,7 @@ final class Recorder: ObservableObject {
 
         for track in [Track.mic, .system] {
             pipes[track] = TrackPipe(name: track.rawValue, origin: origin, model: model, onUpdate: { [weak self] u in
-                Task { @MainActor in self?.heard(track, u) }
+                await self?.heard(track, u)
             }, onPartial: { [weak self] s in
                 Task { @MainActor in self?.partial[track] = s }
             })
@@ -172,6 +179,7 @@ final class Recorder: ObservableObject {
     // MARK: While recording
 
     private func heard(_ track: Track, _ u: TrackPipe.Update) {
+        lastUpdate = HostClock.now
         partial[track] = nil
         switch track {
         case .mic: micWords += u.words
@@ -197,7 +205,7 @@ final class Recorder: ObservableObject {
                 let e = HostClock.now - origin
                 if Int(e) != Int(elapsed) { elapsed = e }
                 let l = pipes.mapValues { (($0.level * 12).rounded() / 12) }
-                if l != levels { levels = l }
+                if l != meters.levels { meters.levels = l }
                 if n % 20 == 0 { await checkCall() }
                 if n % 100 == 0, dirty, let t = transcript { dirty = false; try? store.save(t) } // survives a crash
             }
@@ -229,7 +237,11 @@ final class Recorder: ObservableObject {
         let heard = pipes[.system]?.heardAt ?? -1
         if playing, now - max(heard, origin) > 8 {
             if playingSilentlySince == nil { playingSilentlySince = now }
-            if now - playingSilentlySince! > 6, Permissions.systemAudio != .granted, notice == nil { notice = .noSystemAudio }
+            if now - playingSilentlySince! > 6 {
+                if Permissions.systemAudio != .granted, notice == nil { notice = .noSystemAudio }
+                // A tap opened before the permission was given stays silent; a new one doesn't.
+                if now - lastReopen > 15 { lastReopen = now; captures.last?.reopen() }
+            }
         } else {
             playingSilentlySince = nil
             if notice == .noSystemAudio, heard > origin { notice = nil }
@@ -252,11 +264,7 @@ final class Recorder: ObservableObject {
         ticker?.cancel()
         let duration = HostClock.now - origin
         await closeCaptures()
-        async let a: Void? = pipes[.mic]?.finish()
-        async let b: Void? = pipes[.system]?.finish()
-        _ = await (a, b)
-        await Task.yield() // let the last updates land
-        try? await Task.sleep(for: .milliseconds(50))
+        await finishRecognition()
 
         guard var t = transcript else { return }
         t.duration = duration
@@ -272,11 +280,26 @@ final class Recorder: ObservableObject {
         t = done
         pipes = [:]
         partial = [:]
-        levels = [:]
+        meters.levels = [:]
         endActivity()
         transcript = nil
         state = .idle
         onFinished(t, me)
+    }
+
+    /// Waits for the last words. There can be a backlog, so it's patient as long as words keep coming, but a stuck
+    /// recognizer must not cost you the note.
+    private func finishRecognition() async {
+        lastUpdate = HostClock.now
+        var waiting = pipes.count
+        for p in pipes.values {
+            Task {
+                await p.finish()
+                waiting -= 1
+            }
+        }
+        while waiting > 0, HostClock.now - lastUpdate < 20 { try? await Task.sleep(for: .milliseconds(30)) }
+        if waiting > 0 { log.error("recognizer didn't finish") }
     }
 
     /// For screenshots.
@@ -284,7 +307,7 @@ final class Recorder: ObservableObject {
         state = .recording
         transcript = t
         elapsed = 47
-        levels = [.mic: 0.35, .system: 0.75]
+        meters.levels = [.mic: 0.5, .system: 0.75]
         partial = [.system: "and then we could"]
     }
 

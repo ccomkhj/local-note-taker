@@ -83,6 +83,9 @@ final class AudioCapture: @unchecked Sendable {
         }
     }
 
+    /// Start over with a fresh device.
+    func reopen() { control.async { [self] in reopenSoon() } }
+
     // MARK: Opening and closing (control queue)
 
     private func open() throws {

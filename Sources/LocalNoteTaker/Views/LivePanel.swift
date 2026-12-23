@@ -26,8 +26,7 @@ struct LivePanel: View {
             Text(Transcript.clock(recorder.elapsed))
                 .font(.system(size: 13, weight: .semibold, design: .rounded)).monospacedDigit()
                 .accessibilityLabel("Recording time")
-            Meter(label: "You", level: recorder.levels[.mic] ?? 0, color: .accentColor)
-            Meter(label: "Others", level: recorder.levels[.system] ?? 0, color: .orange)
+            MeterPair(meters: recorder.meters)
             Spacer(minLength: 4)
             Menu {
                 LanguagePicker(model: model, settings: settings).pickerStyle(.inline).labelsHidden()
@@ -95,7 +94,7 @@ private struct LiveLine: View {
     var text: String
     var isPartial = false
     var body: some View {
-        (Text(name + "  ").fontWeight(.semibold).foregroundStyle(color) + Text(text).foregroundStyle(isPartial ? .secondary : .primary))
+        Text("\(Text(name).fontWeight(.semibold).foregroundStyle(color))  \(Text(text).foregroundStyle(isPartial ? .secondary : .primary))")
             .font(.system(size: 13))
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
@@ -111,6 +110,14 @@ private struct StatusDot: View {
             .foregroundStyle(state == .recording ? Color.red : .secondary)
             .symbolEffect(.pulse, isActive: state == .recording && !reduceMotion)
             .accessibilityLabel(state == .recording ? "Recording" : "Not recording")
+    }
+}
+
+private struct MeterPair: View {
+    @ObservedObject var meters: Recorder.Meters
+    var body: some View {
+        Meter(label: "You", level: meters.levels[.mic] ?? 0, color: .accentColor)
+        Meter(label: "Others", level: meters.levels[.system] ?? 0, color: .orange)
     }
 }
 

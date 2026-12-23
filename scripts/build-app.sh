@@ -12,6 +12,6 @@ cp Resources/AppIcon.icns Resources/VoiceModel.bin "$APP/Contents/Resources/"
 
 # With a developer certificate macOS remembers the app's permissions across updates. Without one ("-") it asks again
 # after each rebuild.
-ID="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | grep -E 'Developer ID Application|Apple Development' | head -1 | awk '{print $2}')}"
+ID="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | grep -E 'Developer ID Application|Apple Development' | head -1 | awk '{print $2}' || true)}"
 codesign --force --options runtime --entitlements Resources/App.entitlements --sign "${ID:--}" "$APP"
 echo "Built $APP"

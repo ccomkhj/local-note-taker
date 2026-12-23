@@ -1,0 +1,51 @@
+# How it works
+
+```
+microphone ──► 16 kHz ──► Apple speech recognition ──► words ─┐
+                     └──► voice fingerprints                  ├─► echo removed ─► turns ─► note
+Mac's sound ─► 16 kHz ──► Apple speech recognition ──► words ─┘
+                     └──► voice fingerprints ─► who said it
+```
+
+## Two tracks
+
+Your microphone and the Mac's sound output are captured and transcribed separately. That alone settles the most important question, you or somebody else, without guessing. It also makes the app independent of the call software: a Core Audio *process tap* hears whatever the Mac plays, whether it comes from Zoom, a Slack huddle or a browser tab. No virtual audio driver, no bot in the meeting, no screen recording permission.
+
+The tap also hears music, videos and notification sounds. Speech in those ends up in the note.
+
+## Speech recognition
+
+`SpeechAnalyzer` with `SpeechTranscriber`, the on-device model Apple introduced in macOS 26 for long conversations and distant speakers. For languages it doesn't cover, `DictationTranscriber` stands in. macOS downloads the language model once and shares it with the rest of the system.
+
+## Who is speaking
+
+Apple offers no API for telling speakers apart, so the app has its own, in `Sources/NotesCore/SpeakerSeparator.swift`:
+
+1. Each finished phrase is cut into 1.5-second windows, and a small neural network turns each into a *voice fingerprint*, 192 numbers. The network knows nothing about words. See [voice-model.md](voice-model.md).
+2. While recording, each window goes to the closest voice so far or starts a new one. That's the provisional name in the live transcript.
+3. At the end all fingerprints are grouped again with hindsight, implausibly small groups are dissolved, and changes of speaker are moved to the nearest pause or sentence end.
+4. Groups similar to a voice you named before get that name. Unsure means "Speaker 2", not a guess.
+
+In a call your side is always one person: you. When the Mac plays nothing, the app assumes everybody is in the room and separates the microphone track instead.
+
+## Echo
+
+With loudspeakers, the microphone hears the others as well. `EchoFilter` compares the two word streams and drops microphone phrases that mostly repeat what the other track said at the same moment, including misheard repetitions.
+
+This works on text, not sound. Apple's own echo cancellation was left out on purpose: switching it on turns down the volume of other apps, which means your call.
+
+## Staying alive
+
+- Capture starts the moment you press the shortcut. If the recognizer needs a few seconds, the audio waits for it.
+- When a device disappears or the default changes (AirPods!), capture reopens on the new one, and the hole is filled with silence so both tracks stay aligned.
+- The note is saved every ten seconds while recording. After a crash it's there at the next launch.
+
+## What is stored
+
+| | |
+|---|---|
+| `~/Meeting Notes/*.md` | the notes, for you |
+| `~/Library/Application Support/Local Note Taker/Transcripts` | the same notes with speakers and times, for the app |
+| `~/Library/Application Support/Local Note Taker/voices.json` | fingerprints of the voices you named, and your own |
+
+Audio is held in memory for at most a minute and a half and never written to disk. The app makes no network connections of its own; macOS downloads the speech models.

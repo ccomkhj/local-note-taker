@@ -11,7 +11,7 @@ final class TrackPipe: @unchecked Sendable {
     }
     let separator: SpeakerSeparator?
     private let origin: Double
-    private let onUpdate: @Sendable (Update) -> Void
+    private let onUpdate: @Sendable (Update) async -> Void
     private let onPartial: @Sendable (String) -> Void
     private let queue: DispatchQueue
 
@@ -30,7 +30,7 @@ final class TrackPipe: @unchecked Sendable {
     var heardAt: Double { levelLock.withLock { $0.heardAt } }
 
     /// `origin` is the host time at which the recording began.
-    init(name: String, origin: Double, model: VoiceModel?, onUpdate: @escaping @Sendable (Update) -> Void, onPartial: @escaping @Sendable (String) -> Void) {
+    init(name: String, origin: Double, model: VoiceModel?, onUpdate: @escaping @Sendable (Update) async -> Void, onPartial: @escaping @Sendable (String) -> Void) {
         self.origin = origin
         self.onUpdate = onUpdate
         self.onPartial = onPartial
@@ -81,7 +81,7 @@ final class TrackPipe: @unchecked Sendable {
         let words = raw.map { Word($0.text, $0.start + offset, $0.end + offset) }
         let slice = await onQueue { self.history.slice(from: words[0].start - 1, to: words[words.count - 1].end + 1) }
         let speakers = separator?.add(words: words, audio: slice.audio, audioStart: slice.start) ?? [Int](repeating: 0, count: words.count)
-        onUpdate(Update(words: words, speakers: speakers, voices: separator?.liveVoices ?? []))
+        await onUpdate(Update(words: words, speakers: speakers, voices: separator?.liveVoices ?? []))
     }
 
     func finish() async {

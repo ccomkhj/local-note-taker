@@ -51,9 +51,17 @@ public enum Assembler {
         let found = (r?.voices).flatMap { $0.isEmpty ? nil : $0 } ?? [.init(voice: [], seconds: 0)]
         let (others, ids) = name(found, book: book, includeMe: false, myName: myName)
         var mine = me
-        if !mic.isEmpty, let v = x.micSeparator?.finish(words: mic).voices.max(by: { $0.seconds < $1.seconds }) {
-            mine.voice = v.voice
-            mine.voiceSeconds = v.seconds
+        if !mic.isEmpty, let own = x.micSeparator?.finish(words: mic), !own.voices.isEmpty {
+            // The microphone may also have picked up the others through the loudspeakers, so your voice is the one
+            // behind most of your words, and must not sound like anybody on the other side.
+            var spoken = [Double](repeating: 0, count: own.voices.count)
+            for (w, k) in zip(mic, own.assignment) { spoken[k] += w.end - w.start }
+            let k = spoken.indices.max { spoken[$0] < spoken[$1] }!
+            let v = own.voices[k].voice
+            if !v.isEmpty, found.allSatisfy({ $0.voice.isEmpty || Vec.dot($0.voice, v) < VoiceBook.threshold }) {
+                mine.voice = v
+                mine.voiceSeconds = min(spoken[k], own.voices[k].seconds)
+            }
         }
         t.speakers = [mine] + others
         t.lines = TurnBuilder.lines([mic.map { .init($0, mine.id) }, zip(x.system, assignment).map { .init($0, ids[$1]) }])

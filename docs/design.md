@@ -24,8 +24,8 @@ Apple's recognizer has to be told the language. If you use several, the app play
 Apple offers no API for telling speakers apart, so the app has its own, in `Sources/NotesCore/SpeakerSeparator.swift`:
 
 1. Each finished phrase is cut into 1.5-second windows, and a small neural network turns each into a *voice fingerprint*, 192 numbers. The network knows nothing about words. See [voice-model.md](voice-model.md).
-2. While recording, each window goes to the closest voice so far or starts a new one. That's the provisional name in the live transcript.
-3. At the end all fingerprints are grouped again with hindsight, implausibly small groups are dissolved, and changes of speaker are moved to the nearest pause or sentence end.
+2. While recording, each window goes to the closest voice so far or starts a new one. That's the provisional name in the live transcript. Every half minute, later less often, everything so far is grouped again, so early mistakes correct themselves.
+3. At the end all fingerprints are grouped once more with hindsight: first window by window, then whole groups that sound alike are joined. Implausibly small groups are dissolved, and changes of speaker are moved to the nearest pause or sentence end.
 4. Groups similar to a voice you named before get that name. Unsure means "Speaker 2", not a guess.
 
 In a call your side is always one person: you. When the Mac plays nothing, the app assumes everybody is in the room and separates the microphone track instead.

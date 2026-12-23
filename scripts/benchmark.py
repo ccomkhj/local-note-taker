@@ -65,7 +65,9 @@ for m in a.meetings:
                 if t < a.minutes * 60: ref.append((t, norm(e.text), who))
     ref.sort()
     t0 = time.time()
-    out = subprocess.run([APP, "--transcribe", "-", cut, "en-US"], capture_output=True, text=True).stdout
+    out = subprocess.run([APP, "--transcribe", "-", cut, "en-US"], capture_output=True, text=True)
+    if out.returncode: raise SystemExit(f"{m}: the app failed: {out.stdout[-500:]} {out.stderr[-2000:]}")
+    out = out.stdout
     took = time.time() - t0
     hyp, who = [], None
     for line in out.splitlines():

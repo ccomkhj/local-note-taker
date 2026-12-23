@@ -37,8 +37,10 @@ final class Transcriber: Recognizer, @unchecked Sendable {
     private static let didBreak = OSAllocatedUnfairLock(initialState: false)
     private let isBroken = OSAllocatedUnfairLock(initialState: false)
 
+    /// `onProgress` is called whenever some audio has been worked through, silence included.
     /// `onFailure` is called at most once, if recognition ends without having been asked to.
-    init(locale: Locale, vocabulary: [String], onWords: @escaping OnWords, onPartial: @escaping OnPartial, onFailure: @escaping @Sendable () -> Void) async throws {
+    init(locale: Locale, vocabulary: [String], onWords: @escaping OnWords, onPartial: @escaping OnPartial, onProgress: @escaping @Sendable () -> Void,
+         onFailure: @escaping @Sendable () -> Void) async throws {
         let (module, results) = await Transcriber.module(locale)
         modules = [module]
         guard let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module], considering: source) else {
@@ -48,6 +50,7 @@ final class Transcriber: Recognizer, @unchecked Sendable {
         converter = f == source ? nil : AVAudioConverter(from: source, to: f)
         (input, feedInput) = AsyncStream.makeStream()
         analyzer = SpeechAnalyzer(modules: [module], options: .init(priority: .userInitiated, modelRetention: .lingering))
+        await analyzer.setVolatileRangeChangedHandler { _, _, _ in onProgress() }
         if !vocabulary.isEmpty {
             let c = AnalysisContext()
             c.contextualStrings[.general] = vocabulary
@@ -78,7 +81,11 @@ final class Transcriber: Recognizer, @unchecked Sendable {
                 Task { [analyzer] in await analyzer.cancelAndFinishNow() }
             }
         }
-        if let b = Transcriber.convert(x, from: source, to: format, using: converter) { feedInput.yield(AnalyzerInput(buffer: b)) }
+        // In pieces of a second at most: after a delay, minutes of audio arrive at once.
+        for i in stride(from: 0, to: x.count, by: VoiceFeatures.sampleRate) {
+            let piece = Array(x[i..<min(x.count, i + VoiceFeatures.sampleRate)])
+            if let b = Transcriber.convert(piece, from: source, to: format, using: converter) { feedInput.yield(AnalyzerInput(buffer: b)) }
+        }
     }
 
     private static func convert(_ x: [Float], from source: AVAudioFormat, to format: AVAudioFormat, using converter: AVAudioConverter?) -> AVAudioPCMBuffer? {
@@ -121,9 +128,9 @@ final class Transcriber: Recognizer, @unchecked Sendable {
     // MARK: Choosing and installing the model
 
     static func recognizer(_ locale: Locale, vocabulary: [String], onWords: @escaping OnWords, onPartial: @escaping OnPartial,
-                           onFailure: @escaping @Sendable () -> Void) async throws -> any Recognizer {
+                           onProgress: @escaping @Sendable () -> Void, onFailure: @escaping @Sendable () -> Void) async throws -> any Recognizer {
         if ScriptedRecognizer.isOn { return ScriptedRecognizer(onWords: onWords, onPartial: onPartial) }
-        return try await Transcriber(locale: locale, vocabulary: vocabulary, onWords: onWords, onPartial: onPartial, onFailure: onFailure)
+        return try await Transcriber(locale: locale, vocabulary: vocabulary, onWords: onWords, onPartial: onPartial, onProgress: onProgress, onFailure: onFailure)
     }
 
     /// Reads a module's results to the end; the flag says whether the text is final.

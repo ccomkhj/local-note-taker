@@ -56,7 +56,6 @@ final class Recorder: ObservableObject {
     private var callGoneSince: Double?
     private var keepGoing = false
     private var lastSystemWord = 0.0
-    private var lastUpdate = 0.0
     private var lastReopen = 0.0
     private var playingSilentlySince: Double?
 
@@ -258,7 +257,6 @@ final class Recorder: ObservableObject {
     private func heard(_ track: Track, _ u: TrackPipe.Update) {
         guard u.take >= takes[track, default: 0] else { return } // still in the wrong language
         replaceWords(track, take: u.take, from: u.takeStart) // the new take can be faster than the news about it
-        lastUpdate = HostClock.now
         partial[track] = nil
         switch track {
         case .mic:
@@ -385,17 +383,9 @@ final class Recorder: ObservableObject {
 
     /// Waits for the last words. There can be a backlog, so it's patient as long as words keep coming, but a stuck
     /// recognizer must not cost you the note.
+    /// Every pipe gives up by itself on a recognizer that hangs.
     private func finishRecognition() async {
-        lastUpdate = HostClock.now
-        var waiting = pipes.count
-        for p in pipes.values {
-            Task {
-                await p.finish()
-                waiting -= 1
-            }
-        }
-        while waiting > 0, HostClock.now - lastUpdate < 45 { try? await Task.sleep(for: .milliseconds(30)) }
-        if waiting > 0 { log.error("recognizer didn't finish") }
+        await withTaskGroup(of: Void.self) { g in for p in pipes.values { g.addTask { await p.finish() } } }
     }
 
     /// For screenshots.

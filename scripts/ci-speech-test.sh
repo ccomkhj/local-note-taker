@@ -41,6 +41,14 @@ echo "=== recognizer breaks off after 9 s; must read like the first one"
 LNT_BREAK_AFTER=9 "$BIN" --transcribe "$T/mic.wav" "$T/sys.wav" en-US 2>&1 | tee build/logs/speech-break.txt; check build/logs/speech-break.txt "${ALL[@]}"
 echo "=== the same while recording"
 LNT_PACE=2 LNT_BREAK_AFTER=9 "$BIN" --transcribe "$T/mic.wav" "$T/sys.wav" en-US 2>&1 | tee build/logs/speech-break2.txt; check build/logs/speech-break2.txt "${ALL[@]}"
+echo "=== ninety seconds of silence before anybody speaks"
+python3 - "$T" <<'P'
+import sys, wave
+for n in ("mic", "sys"):
+    r = wave.open(f"{sys.argv[1]}/{n}.wav"); w = wave.open(f"{sys.argv[1]}/late-{n}.wav", "w"); w.setparams(r.getparams())
+    w.writeframes(bytes(2 * 90 * 16000) + r.readframes(r.getnframes())); w.close()
+P
+"$BIN" --transcribe "$T/late-mic.wav" "$T/late-sys.wav" en-US 2>&1 | tee build/logs/speech-late.txt; check build/logs/speech-late.txt "${ALL[@]}"
 echo "=== languages"
 say -v Samantha -o "$T/en.wav" --data-format=LEI16@16000 "Good morning everybody. Let's start with the release, and then talk about the customer."
 say -v Anna -o "$T/de.wav" --data-format=LEI16@16000 "Guten Morgen zusammen. Fangen wir mit dem neuen Release an und reden dann über den Kunden."

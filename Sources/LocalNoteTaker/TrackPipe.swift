@@ -44,6 +44,8 @@ final class TrackPipe: @unchecked Sendable {
 
     /// When the recognizer last gave a sign of life.
     private let progressAt = OSAllocatedUnfairLock(initialState: 0.0)
+    /// How much audio the recognizer has been given, and since when.
+    private var fed = 0.0, openedAt = 0.0
     private let levelLock = OSAllocatedUnfairLock(initialState: (level: Float(0), heardAt: -1.0, isMuted: false, loud: 0.0))
     /// While muted, the track goes on in silence.
     var isMuted: Bool {
@@ -86,10 +88,14 @@ final class TrackPipe: @unchecked Sendable {
         }
         guard let language else { return }
         let new = try await Transcriber.recognizer(language.0, vocabulary: language.1, onWords: { [weak self] in await self?.finished($0, offset: start, from: id) },
-                                                   onPartial: onPartial, onFailure: { [weak self] in self?.failed(id) })
+                                                   onPartial: onPartial,
+                                                   onProgress: { [progressAt] in progressAt.withLock { $0 = HostClock.now } },
+                                                   onFailure: { [weak self] in self?.failed(id) })
         await onQueue {
             guard id == self.generation else { Task { await new.cancel() }; return }
             new.feed(self.waiting)
+            self.openedAt = HostClock.now
+            self.fed = Double(self.waiting.count) / Double(VoiceFeatures.sampleRate)
             self.waiting = []
             self.recognizer = new
         }
@@ -187,10 +193,12 @@ final class TrackPipe: @unchecked Sendable {
             let ok = await r.finish()
             result.withLock { $0 = ok }
         }
+        // More patience if it was given audio faster than people speak: it may have a lot left to do.
+        let patience = await onQueue { 15 + min(300, max(0, self.fed - (HostClock.now - self.openedAt))) }
         progressAt.withLock { $0 = HostClock.now }
         while true {
             if let ok = result.withLock({ $0 }) { return ok }
-            if HostClock.now - progressAt.withLock({ $0 }) > 10 {
+            if HostClock.now - progressAt.withLock({ $0 }) > patience {
                 log.error("recognizer hangs, giving up on it")
                 Task { await r.cancel() }
                 return false
@@ -218,7 +226,10 @@ final class TrackPipe: @unchecked Sendable {
 
     private func push(_ x: [Float]) {
         history.append(x)
-        if let recognizer { recognizer.feed(x) } else { waiting += x }
+        if let recognizer {
+            recognizer.feed(x)
+            fed += Double(x.count) / Double(VoiceFeatures.sampleRate)
+        } else { waiting += x }
     }
 
     private func finished(_ raw: [Word], offset: Double, from id: Int) async {

@@ -381,9 +381,7 @@ final class Recorder: ObservableObject {
         onFinished(t, me)
     }
 
-    /// Waits for the last words. There can be a backlog, so it's patient as long as words keep coming, but a stuck
-    /// recognizer must not cost you the note.
-    /// Every pipe gives up by itself on a recognizer that hangs.
+    /// Waits for the last words. A stuck recognizer can't cost you the note: each pipe gives up on it by itself.
     private func finishRecognition() async {
         await withTaskGroup(of: Void.self) { g in for p in pipes.values { g.addTask { await p.finish() } } }
     }

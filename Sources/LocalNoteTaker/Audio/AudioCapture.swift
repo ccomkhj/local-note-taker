@@ -179,7 +179,9 @@ final class AudioCapture: @unchecked Sendable {
         t.schedule(deadline: .now() + 2, repeating: 2)
         t.setEventHandler { [weak self] in
             guard let self, running, !restartPending else { return }
-            let quiet = HostClock.now - max(lastBuffer.withLock { $0 }, startedAt)
+            let heard = lastBuffer.withLock { $0 }
+            if heard > startedAt + 5 { failures = 0 } // it worked, so the next dropout is a new one
+            let quiet = HostClock.now - max(heard, startedAt)
             guard quiet > 3 * Double(min(failures, 9) + 1) else { return }
             failures += 1
             log.warning("no audio for \(quiet, privacy: .public)s, reopening")

@@ -19,7 +19,7 @@ final class TrackPipe: @unchecked Sendable {
 
     // Confined to `queue`.
     private var timeline = Timeline()
-    private var history = AudioHistory(seconds: 90)
+    private var history = AudioHistory(seconds: 90, backlog: 1800)
     private var recognizer: (any Recognizer)?
     private var offset = 0.0
     /// Audio that arrived before the recognizer was ready, so the first words aren't lost.
@@ -85,7 +85,10 @@ final class TrackPipe: @unchecked Sendable {
             return
         }
         let words = phrase.map { Word($0.text, $0.start + offset, $0.end + offset) }
-        let slice = await onQueue { self.history.slice(from: words[0].start - 1, to: words[words.count - 1].end + 1) }
+        let slice = await onQueue {
+            self.history.pendingFrom = words[words.count - 1].end - 1
+            return self.history.slice(from: words[0].start - 1, to: words[words.count - 1].end + 1)
+        }
         let speakers = separator?.add(words: words, audio: slice.audio, audioStart: slice.start) ?? [Int](repeating: 0, count: words.count)
         await onUpdate(Update(punctuation: punctuation, words: words, speakers: speakers, voices: separator?.liveVoices ?? []))
     }

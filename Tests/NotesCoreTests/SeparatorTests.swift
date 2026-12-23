@@ -69,6 +69,18 @@ import Testing
 }
 
 @Suite struct Assembly {
+    @Test func liveViewTellsPeopleInTheRoomApart() {
+        let mic = words("shall we start", at: 0).map { TurnBuilder.Tagged($0, "s1") } + words("yes let us", at: 3).map { TurnBuilder.Tagged($0, "s2") }
+        func live(_ seconds: Double, _ system: [TurnBuilder.Tagged]) -> Transcript {
+            var t = Transcript(title: "", startedAt: Date(), locale: "en")
+            Assembler.live(&t, mic: mic, micVoices: [.init(voice: [1, 0], seconds: 20), .init(voice: [0, 1], seconds: seconds)], system: system,
+                           systemVoices: [], book: VoiceBook(), myName: "Kim")
+            return t
+        }
+        #expect(live(20, []).lines.map(\.speaker) == ["s1", "s2"])
+        #expect(live(3, []).lines.allSatisfy { $0.speaker == Speaker.meID }) // too little to be sure it's somebody else
+        #expect(live(20, words("hello", at: 6).map { .init($0, "s1") }).lines.map(\.speaker) == [Speaker.meID, "s1"])
+    }
     func empty() -> Transcript { Transcript(title: "", startedAt: Date(), app: "Zoom", locale: "en") }
 
     @Test func callHasMeOnOneSide() {

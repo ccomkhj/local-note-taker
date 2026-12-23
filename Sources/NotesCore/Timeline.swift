@@ -25,13 +25,22 @@ public struct Timeline: Sendable {
 public struct AudioHistory: Sendable {
     private var buffer: [Float] = []
     private var firstSample = 0
-    let capacity: Int
-    public init(seconds: Double) { capacity = Int(seconds * Double(VoiceFeatures.sampleRate)) }
+    let capacity: Int, backlog: Int
+    /// Audio from here on (seconds) still waits for its words, for example while a speech model is being downloaded.
+    public var pendingFrom = 0.0
+    /// Keeps `seconds`, or up to `backlog` seconds while the recognizer is behind.
+    public init(seconds: Double, backlog: Double = 0) {
+        capacity = Int(seconds * Double(VoiceFeatures.sampleRate))
+        self.backlog = max(capacity, Int(backlog * Double(VoiceFeatures.sampleRate)))
+    }
 
     public mutating func append(_ x: [Float]) {
         buffer += x
         if buffer.count > capacity * 5 / 4 {
-            let drop = buffer.count - capacity
+            let pending = firstSample + buffer.count - Int(pendingFrom * Double(VoiceFeatures.sampleRate))
+            let drop = buffer.count - min(max(capacity, pending), backlog)
+            // In larger steps: moving the rest of the buffer costs time.
+            guard drop > capacity / 4 else { return }
             buffer.removeFirst(drop)
             firstSample += drop
         }

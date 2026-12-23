@@ -17,7 +17,7 @@ final class AppModel: ObservableObject {
     @Published var shortcutTaken = false
     @Published var error: String?
 
-    var showNote: (UUID) -> Void = { _ in }
+    var showNote: (UUID?) -> Void = { _ in }
     private var watching: Set<AnyCancellable> = []
 
     init(settings given: Settings? = nil, dataFolder: URL? = nil) {
@@ -58,7 +58,11 @@ final class AppModel: ObservableObject {
     private func finished(_ t: Transcript, me: Speaker?) {
         guard !t.lines.isEmpty else {
             _ = store.delete(t)
-            error = "Nothing was said, so there's no note to keep."
+            // Pressed by accident: no fuss. After a real recording, an empty result needs explaining.
+            if t.duration > 10 {
+                error = "No speech was heard, so there's no note to keep. If somebody did talk, check the microphone and the language in Settings."
+                showNote(nil)
+            }
             return
         }
         if let me {

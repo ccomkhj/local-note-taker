@@ -34,9 +34,10 @@ final class Recorder: ObservableObject {
 
     private var captures: [AudioCapture] = []
     private var pipes: [Track: TrackPipe] = [:]
-    private var micWords: [Word] = []
+    private var micWords: [TurnBuilder.Tagged] = []
     private var systemWords: [TurnBuilder.Tagged] = []
     private var systemVoices: [SpeakerSeparator.Voice] = []
+    private var micVoices: [SpeakerSeparator.Voice] = []
     private var origin = 0.0
     private var ticker: Task<Void, Never>?
     private var activity: NSObjectProtocol?
@@ -83,6 +84,7 @@ final class Recorder: ObservableObject {
         micWords = []
         systemWords = []
         systemVoices = []
+        micVoices = []
         sawCall = false
         callGoneSince = nil
         keepGoing = false
@@ -186,8 +188,9 @@ final class Recorder: ObservableObject {
         partial[track] = nil
         switch track {
         case .mic:
-            if !micWords.isEmpty { micWords[micWords.count - 1].addPunctuation(u.punctuation) }
-            micWords += u.words
+            if !micWords.isEmpty { micWords[micWords.count - 1].word.addPunctuation(u.punctuation) }
+            micWords += zip(u.words, u.speakers).map { .init($0, "s\($1 + 1)") }
+            micVoices = u.voices
         case .system:
             if !systemWords.isEmpty { systemWords[systemWords.count - 1].word.addPunctuation(u.punctuation) }
             systemWords += zip(u.words, u.speakers).map { .init($0, "s\($1 + 1)") }
@@ -195,7 +198,7 @@ final class Recorder: ObservableObject {
             lastSystemWord = HostClock.now
         }
         guard state != .finishing, var t = transcript else { return }
-        Assembler.live(&t, mic: micWords, system: systemWords, systemVoices: systemVoices, book: voices(), myName: settings.displayName)
+        Assembler.live(&t, mic: micWords, micVoices: micVoices, system: systemWords, systemVoices: systemVoices, book: voices(), myName: settings.displayName)
         t.duration = elapsed
         transcript = t
         dirty = true
@@ -273,14 +276,14 @@ final class Recorder: ObservableObject {
         await finishRecognition()
 
         guard var t = transcript else { return }
-        duration = max(duration, micWords.last?.end ?? 0, systemWords.last?.word.end ?? 0)
+        duration = max(duration, micWords.last?.word.end ?? 0, systemWords.last?.word.end ?? 0)
         t.duration = duration
         if ProcessInfo.processInfo.environment["LNT_DEBUG"] != nil {
-            for (n, w) in [("mic", micWords), ("system", systemWords.map(\.word))] {
+            for (n, w) in [("mic", micWords.map(\.word)), ("system", systemWords.map(\.word))] {
                 print("[\(n)]", w.map { String(format: "%.1f:%@", $0.start, $0.text.trimmingCharacters(in: .whitespaces)) }.joined(separator: " "))
             }
         }
-        let input = Assembler.Input(mic: micWords, system: systemWords.map(\.word),
+        let input = Assembler.Input(mic: micWords.map(\.word), system: systemWords.map(\.word),
                                     micSeparator: pipes[.mic]?.separator, systemSeparator: pipes[.system]?.separator)
         let book = voices(), name = settings.displayName
         let (done, me) = await Task.detached(priority: .userInitiated) { () -> (Transcript, Speaker?) in

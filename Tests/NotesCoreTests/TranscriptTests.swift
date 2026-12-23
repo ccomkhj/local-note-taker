@@ -181,6 +181,16 @@ func text(_ w: [Word]) -> String { w.map(\.text).joined().trimmingCharacters(in:
         #expect(x.start == 8.5 && x.audio.count == 16000 && x.audio.first == 8 && x.audio.last == 9)
         #expect(h.slice(from: 0, to: 1).audio.isEmpty)
     }
+    @Test func historyWaitsForALateRecognizer() {
+        var h = AudioHistory(seconds: 2, backlog: 8)
+        for s in 0..<7 { h.append([Float](repeating: Float(s), count: 16000)) }
+        #expect(h.slice(from: 0, to: 1).audio.first == 0) // nothing recognized yet, nothing thrown away
+        for s in 7..<20 { h.append([Float](repeating: Float(s), count: 16000)) }
+        #expect(h.slice(from: 0, to: 20).audio.count <= 9 * 16000) // within reason
+        h.pendingFrom = 19
+        h.append([Float](repeating: 20, count: 16000))
+        #expect(h.slice(from: 0, to: 21).start == 19)
+    }
 }
 
 @Suite struct Shortcuts {

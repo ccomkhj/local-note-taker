@@ -88,12 +88,22 @@ public enum Assembler {
     }
 
     /// The running view while recording: provisional speakers, refined by `assemble` at the end.
-    public static func live(_ t: inout Transcript, mic: [Word], system: [TurnBuilder.Tagged], systemVoices: [SpeakerSeparator.Voice],
-                            book: VoiceBook, myName: String) {
-        let mine = EchoFilter.clean(mic: mic, system: system.map(\.word))
+    public static func live(_ t: inout Transcript, mic: [TurnBuilder.Tagged], micVoices: [SpeakerSeparator.Voice],
+                            system: [TurnBuilder.Tagged], systemVoices: [SpeakerSeparator.Voice], book: VoiceBook, myName: String) {
+        let me = Speaker(id: Speaker.meID, name: myName, isConfirmed: true)
+        // Nobody on the Mac but several voices in the room.
+        if system.isEmpty, micVoices.filter({ $0.seconds >= VoiceBook.minSeconds }).count > 1 {
+            let (speakers, ids) = name(micVoices, book: book, includeMe: true, myName: myName)
+            t.speakers = speakers
+            t.lines = TurnBuilder.lines([mic.map { w in
+                .init(w.word, Int(w.speaker.dropFirst()).flatMap { ids.indices.contains($0 - 1) ? ids[$0 - 1] : nil } ?? w.speaker)
+            }])
+            t.refreshTitle()
+            return
+        }
+        let mine = EchoFilter.clean(mic: mic.map(\.word), system: system.map(\.word))
         let voices = systemVoices.isEmpty ? [.init(voice: [], seconds: 0)] : systemVoices
-        t.speakers = [Speaker(id: Speaker.meID, name: myName, isConfirmed: true)]
-            + name(voices, book: book, includeMe: false, myName: myName).0
+        t.speakers = [me] + name(voices, book: book, includeMe: false, myName: myName).0
         t.lines = TurnBuilder.lines([mine.map { .init($0, Speaker.meID) }, system])
         t.refreshTitle()
     }

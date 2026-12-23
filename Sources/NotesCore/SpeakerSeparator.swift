@@ -12,7 +12,7 @@ public final class SpeakerSeparator {
         /// The same for the average voices of whole groups, which are much less noisy.
         public var sameVoice: Float = 0.68
         /// Live: a phrase less similar than this to every known voice starts a new speaker.
-        public var liveThreshold: Float = 0.45
+        public var liveThreshold: Float = 0.33
         /// Voices heard for less than this in total are folded into the closest other voice.
         public var minSpeakerSeconds = 6.0
         public var window = 1.5
@@ -121,6 +121,21 @@ public final class SpeakerSeparator {
         live[best].seconds += w.length
         lastLive = best
         return best
+    }
+
+    private var refinedAt = 0.0
+    /// Every so often while recording, groups everything so far again and continues from there, so that early mistakes
+    /// don't stay on screen. Returns the new speakers of all `words`, or nil when it isn't time yet.
+    public func refine(words: [Word]) -> [Int]? {
+        let heard = windows.reduce(0) { $0 + $1.length }
+        // Less often as the recording grows: grouping takes longer and changes less.
+        guard heard - refinedAt > max(30, refinedAt * 0.15) else { return nil }
+        refinedAt = heard
+        let r = finish(words: words)
+        guard !r.voices.isEmpty else { return nil }
+        live = r.voices.map { v in (v.voice.map { $0 * Float(max(v.seconds, 1)) }, max(v.seconds, 1)) }
+        lastLive = r.assignment.last ?? 0
+        return r.assignment
     }
 
     // MARK: Final

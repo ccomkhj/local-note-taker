@@ -239,6 +239,12 @@ final class Recorder: ObservableObject {
         }
     }
 
+    private func revise(_ words: inout [TurnBuilder.Tagged], _ speakers: [Int]?) {
+        guard let speakers, speakers.count <= words.count else { return }
+        let first = words.count - speakers.count
+        for (i, k) in speakers.enumerated() { words[first + i].speaker = "s\(k + 1)" }
+    }
+
     /// A new take of a track makes the words of the old one void.
     private func replaceWords(_ track: Track, take: Int, from: Double) {
         guard take > takes[track, default: 0] else { return }
@@ -258,10 +264,12 @@ final class Recorder: ObservableObject {
         case .mic:
             if !micWords.isEmpty { micWords[micWords.count - 1].word.addPunctuation(u.punctuation) }
             micWords += zip(u.words, u.speakers).map { .init($0, "s\($1 + 1)") }
+            revise(&micWords, u.revised)
             micVoices = u.voices
         case .system:
             if !systemWords.isEmpty { systemWords[systemWords.count - 1].word.addPunctuation(u.punctuation) }
             systemWords += zip(u.words, u.speakers).map { .init($0, "s\($1 + 1)") }
+            revise(&systemWords, u.revised)
             systemVoices = u.voices
             lastSystemWord = HostClock.now
         }

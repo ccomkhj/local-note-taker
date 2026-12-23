@@ -63,6 +63,12 @@ import Testing
         #expect(r.voices.count == 5)
         #expect(Set(zip(truth, r.assignment).map { $0 * 10 + $1 }).count == 5)
     }
+    @Test func regroupsNowAndThenWhileRecording() {
+        let (s, w, truth) = talk([(0, 12), (1, 9), (2, 15), (0, 10)], people: 3)
+        #expect(s.refine(words: w) == truth)
+        #expect(s.liveVoices.count == 3)
+        #expect(s.refine(words: w) == nil) // nothing new since
+    }
     @Test func nothingSaid() {
         #expect(SpeakerSeparator(model: nil).finish(words: []).voices.isEmpty)
     }

@@ -14,6 +14,8 @@ final class TrackPipe: @unchecked Sendable {
         var words: [Word]
         var speakers: [Int]
         var voices: [SpeakerSeparator.Voice]
+        /// Now and then: better speakers for all words of this take so far, these included.
+        var revised: [Int]?
     }
     private let model: VoiceModel?
     private let origin: Double
@@ -36,6 +38,8 @@ final class TrackPipe: @unchecked Sendable {
     private var take = 0, takeStart = 0.0
     private var voices: SpeakerSeparator?
     private var isEnding = false
+    /// The finished words of this take.
+    private var words: [Word] = []
     private var lastWordEnd = 0.0
 
     /// When the recognizer last gave a sign of life.
@@ -147,6 +151,7 @@ final class TrackPipe: @unchecked Sendable {
             self.voices = self.model.map { SpeakerSeparator(model: $0) }
             self.language = (locale, vocabulary)
             self.take += 1
+            self.words = []
             self.takeStart = all.start
             return (self.take, all.start)
         }
@@ -221,17 +226,20 @@ final class TrackPipe: @unchecked Sendable {
         let (punctuation, phrase) = Word.attachPunctuation(raw)
         let words = phrase.map { Word($0.text, $0.start + offset, $0.end + offset) }
         guard !words.isEmpty || !punctuation.isEmpty else { return }
-        let state = await onQueue { () -> (slice: (audio: [Float], start: Double), voices: SpeakerSeparator?, take: (Int, Double))? in
+        let state = await onQueue { () -> (slice: (audio: [Float], start: Double), voices: SpeakerSeparator?, take: (Int, Double), all: [Word])? in
             guard id >= self.oldestValid else { return nil }
-            guard let a = words.first, let b = words.last else { return (([], 0), self.voices, (self.take, self.takeStart)) }
+            guard let a = words.first, let b = words.last else { return (([], 0), self.voices, (self.take, self.takeStart), []) }
+            self.words += words
             self.lastWordEnd = max(self.lastWordEnd, b.end)
             self.history.pendingFrom = self.lastWordEnd - 1
-            return (self.history.slice(from: a.start - 1, to: b.end + 1), self.voices, (self.take, self.takeStart))
+            return (self.history.slice(from: a.start - 1, to: b.end + 1), self.voices, (self.take, self.takeStart), self.words)
         }
         guard let state else { return }
         let speakers = words.isEmpty ? [] : state.voices?.add(words: words, audio: state.slice.audio, audioStart: state.slice.start)
             ?? [Int](repeating: 0, count: words.count)
-        await onUpdate(Update(take: state.take.0, takeStart: state.take.1, punctuation: punctuation, words: words, speakers: speakers, voices: state.voices?.liveVoices ?? []))
+        let revised = words.isEmpty ? nil : state.voices?.refine(words: state.all)
+        await onUpdate(Update(take: state.take.0, takeStart: state.take.1, punctuation: punctuation, words: words, speakers: speakers, voices: state.voices?.liveVoices ?? [],
+                              revised: revised))
     }
 
     func finish() async {

@@ -1,0 +1,110 @@
+import Foundation
+import Testing
+@testable import NotesCore
+
+@Suite struct Separation {
+    /// A made-up voice: a fixed direction plus noise, in enough dimensions for strangers to be unrelated.
+    struct Voice {
+        let base: [Float]
+        init(_ g: inout SplitMix) { base = Vec.normalized((0..<64).map { _ in g.gauss() }) }
+        func sample(_ g: inout SplitMix, noise: Float = 0.09) -> [Float] { Vec.normalized(base.map { $0 + noise * g.gauss() }) }
+    }
+    struct SplitMix {
+        var s: UInt64
+        mutating func next() -> UInt64 {
+            s &+= 0x9E3779B97F4A7C15
+            var z = s
+            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+            return z ^ (z >> 31)
+        }
+        mutating func uniform() -> Double { Double(next() >> 11) / Double(1 << 53) }
+        mutating func gauss() -> Float { Float((-2 * log(uniform() + 1e-12)).squareRoot() * cos(2 * .pi * uniform())) }
+    }
+
+    /// Turns of the given speakers and lengths, one word every 0.3 s.
+    func talk(_ turns: [(who: Int, seconds: Double)], people: Int, seed: UInt64 = 1) -> (SpeakerSeparator, [Word], [Int]) {
+        var g = SplitMix(s: seed)
+        let voices = (0..<people).map { _ in Voice(&g) }
+        let sep = SpeakerSeparator(model: nil)
+        var words: [Word] = [], truth: [Int] = [], t = 0.0
+        for turn in turns {
+            let end = t + turn.seconds
+            var a = t
+            while a + 0.75 <= end { sep.addWindow(start: a, end: min(a + 1.5, end), voice: voices[turn.who].sample(&g)); a += 0.75 }
+            var w = t
+            while w < end - 0.2 { words.append(Word(" w", w, w + 0.25)); truth.append(turn.who); w += 0.3 }
+            t = end + 0.4
+        }
+        return (sep, words, truth)
+    }
+
+    @Test func tellsThreePeopleApart() {
+        let (s, w, truth) = talk([(0, 12), (1, 9), (0, 4), (2, 15), (1, 6), (2, 3), (0, 10)], people: 3)
+        let r = s.finish(words: w)
+        #expect(r.voices.count == 3)
+        #expect(r.assignment == truth) // numbered by first appearance, like the truth
+    }
+    @Test func onePersonStaysOne() {
+        let (s, w, _) = talk([(0, 40), (0, 30)], people: 1)
+        #expect(s.finish(words: w).voices.count == 1)
+    }
+    @Test func aCoughIsNotAPerson() {
+        let (s, w, _) = talk([(0, 60), (1, 1.6), (0, 60)], people: 2)
+        #expect(s.finish(words: w).voices.count == 1)
+    }
+    @Test func veryLongMeetingsFinishQuickly() {
+        var g = SplitMix(s: 5)
+        let turns = (0..<1500).map { _ in (who: Int(g.next() % 5), seconds: 3 + 6 * g.uniform()) } // about 2.5 hours
+        let (s, w, truth) = talk(turns, people: 5)
+        let t = Date()
+        let r = s.finish(words: w)
+        #expect(Date().timeIntervalSince(t) < 60) // debug build; a fraction of a second in the app
+        #expect(r.voices.count == 5)
+        #expect(Set(zip(truth, r.assignment).map { $0 * 10 + $1 }).count == 5)
+    }
+    @Test func nothingSaid() {
+        #expect(SpeakerSeparator(model: nil).finish(words: []).voices.isEmpty)
+    }
+}
+
+@Suite struct Assembly {
+    func empty() -> Transcript { Transcript(title: "", startedAt: Date(), app: "Zoom", locale: "en") }
+
+    @Test func callHasMeOnOneSide() {
+        var t = empty()
+        Assembler.assemble(&t, .init(mic: words("Hello Anna, can you hear me?", at: 0), system: words("Yes, loud and clear.", at: 3), micSeparator: nil, systemSeparator: nil), voices: VoiceBook(), myName: "Kim")
+        #expect(t.lines.map { t.name(of: $0.speaker) } == ["Kim", "Speaker 1"])
+        #expect(t.title == "Zoom call")
+    }
+    @Test func roomIsSeparatedToo() {
+        var (s, w, _) = Separation().talk([(0, 20), (1, 20), (0, 20)], people: 2)
+        w[w.count - 1].text = " end."
+        var t = empty()
+        t.app = nil
+        Assembler.assemble(&t, .init(mic: w, system: [], micSeparator: s, systemSeparator: nil), voices: VoiceBook(), myName: "Kim")
+        #expect(t.lines.map(\.speaker) == ["s1", "s2", "s1"])
+        #expect(t.title == "Conversation")
+        s = SpeakerSeparator(model: nil)
+    }
+    @Test func nothingHeardIsDropped() {
+        let mic = words(String(repeating: "word ", count: 200), at: 0)
+        var t = empty()
+        Assembler.assemble(&t, .init(mic: mic, system: words("Ping!", at: 90), micSeparator: nil, systemSeparator: nil), voices: VoiceBook(), myName: "Kim")
+        #expect(t.lines.contains { $0.text == "Ping!" && t.name(of: $0.speaker) == "Mac audio" })
+        #expect(t.lines.first?.speaker == "me")
+    }
+    @Test func rememberedVoicesGetTheirName() {
+        let turns: [(who: Int, seconds: Double)] = [(0, 20), (1, 20)]
+        let (s, w, _) = Separation().talk(turns, people: 2)
+        var first = empty()
+        let mic = words("Hi.", at: 60)
+        Assembler.assemble(&first, .init(mic: mic, system: w, micSeparator: nil, systemSeparator: s), voices: VoiceBook(), myName: "Kim")
+        var book = VoiceBook()
+        book.learn(name: "Anna", speaker: first.speaker("s1")!, transcript: first.id)
+        var second = empty()
+        Assembler.assemble(&second, .init(mic: mic, system: w, micSeparator: nil, systemSeparator: s), voices: book, myName: "Kim")
+        #expect(second.speakers.map(\.name) == ["Kim", "Anna", "Speaker 1"])
+        #expect(second.title == "Zoom with Anna")
+    }
+}

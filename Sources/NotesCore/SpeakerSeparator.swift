@@ -28,12 +28,12 @@ public final class SpeakerSeparator {
         public var voices: [Voice]
     }
 
-    private let model: VoiceModel
+    private let model: VoiceModel?
     public var tuning: Tuning
     private var windows: [Window] = []
     private var live: [(sum: [Float], seconds: Double)] = []
 
-    public init(model: VoiceModel, tuning: Tuning = Tuning()) {
+    public init(model: VoiceModel?, tuning: Tuning = Tuning()) {
         self.model = model
         self.tuning = tuning
     }
@@ -44,6 +44,7 @@ public final class SpeakerSeparator {
     public func add(words: [Word], audio: [Float], audioStart: Double) -> [Int] {
         let rate = Double(VoiceFeatures.sampleRate)
         var out = [Int](repeating: 0, count: words.count)
+        guard let model else { return out }
         for r in SpeakerSeparator.regions(words) {
             let a = words[r.lowerBound].start, b = max(words[r.upperBound - 1].end, a + 0.1)
             // Very short phrases get a little context, or there's nothing to go by.
@@ -78,6 +79,9 @@ public final class SpeakerSeparator {
         }
         return out
     }
+
+    /// For tests: add a fingerprint as if it had been computed.
+    func addWindow(start: Double, end: Double, voice: [Float]) { windows.append(Window(start: start, end: end, voice: voice)) }
 
     private func mid(_ w: Window) -> Double { (w.start + w.end) / 2 }
 
@@ -170,13 +174,17 @@ public final class SpeakerSeparator {
         var items = all.filter { $0.length >= 1.0 }.map { ($0.voice, $0.length) }
         if items.isEmpty { items = all.map { ($0.voice, $0.length) } }
         // Very long meetings: average neighbours first so the pairwise table stays small.
-        while items.count > 3000 {
-            items = stride(from: 0, to: items.count, by: 2).flatMap { i -> [([Float], Double)] in
+        let limit = 2400
+        while items.count > limit {
+            let joined = stride(from: 0, to: items.count, by: 2).flatMap { i -> [([Float], Double)] in
                 guard i + 1 < items.count else { return [items[i]] }
                 if Vec.dot(items[i].0, items[i + 1].0) < tuning.mergeThreshold { return [items[i], items[i + 1]] }
                 return [(Vec.weightedMean([items[i], items[i + 1]]), items[i].1 + items[i + 1].1)]
             }
-            if items.count > 3000, items.count > all.count * 9 / 10 { items = Array(items.prefix(3000)) }
+            if joined.count < items.count * 9 / 10 { items = joined; continue }
+            // Nothing left to average: an even sample will do.
+            let step = Double(items.count) / Double(limit)
+            items = (0..<limit).map { items[Int(Double($0) * step)] }
         }
         let n = items.count
         // Average linkage equals the dot product of the groups' (unnormalized) mean vectors.

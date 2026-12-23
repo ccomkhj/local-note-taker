@@ -199,7 +199,7 @@ public struct Transcript: Codable, Identifiable, Equatable, Sendable {
     /// "Zoom with Anna and Ben", as far as the people are known.
     public mutating func refreshTitle() {
         guard !hasCustomTitle else { return }
-        let names = activeSpeakers.filter { !$0.isMe && !$0.isGeneric }.map(\.name)
+        let names = activeSpeakers.filter { !$0.isMe && !$0.isGeneric && $0.id != "mac" }.map(\.name)
         let people: String
         switch names.count {
         case 0: people = ""

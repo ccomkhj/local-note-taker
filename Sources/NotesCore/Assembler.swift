@@ -17,7 +17,7 @@ public enum Assembler {
 
     /// Nothing much came out of the loudspeakers, so whoever was talking was in the room.
     public static func isInPerson(mic: [Word], system: [Word]) -> Bool {
-        !mic.isEmpty && (system.count < 5 || Double(system.count) < 0.02 * Double(mic.count))
+        !mic.isEmpty && (system.isEmpty || Double(system.count) < 0.02 * Double(mic.count))
     }
 
     /// Fills in speakers and lines. Returns your own voice when this recording gave a clean sample of it.
@@ -29,19 +29,22 @@ public enum Assembler {
         if isInPerson(mic: mic, system: x.system) {
             let r = x.micSeparator?.finish(words: mic)
             let voices = r?.voices ?? []
+            // A stray word from the Mac itself, say a notification, is kept but isn't one of the people.
+            let stray = x.system.map { TurnBuilder.Tagged($0, "mac") }
+            defer { if !stray.isEmpty { t.speakers.append(Speaker(id: "mac", name: "Mac audio", isConfirmed: true)) } }
             if voices.count <= 1 {
                 var s = me
                 s.voice = voices.first?.voice
                 s.voiceSeconds = voices.first?.seconds ?? 0
                 t.speakers = [s]
-                t.lines = TurnBuilder.lines([mic.map { .init($0, s.id) }])
+                t.lines = TurnBuilder.lines([mic.map { .init($0, s.id) }, stray])
                 t.refreshTitle()
                 // A single voice near the microphone may be anybody's, so don't learn from it.
                 return nil
             }
             let (speakers, ids) = name(voices, book: book, includeMe: true, myName: myName)
             t.speakers = speakers
-            t.lines = TurnBuilder.lines([zip(mic, r!.assignment).map { .init($0, ids[$1]) }])
+            t.lines = TurnBuilder.lines([zip(mic, r!.assignment).map { .init($0, ids[$1]) }, stray])
             t.refreshTitle()
             return nil
         }

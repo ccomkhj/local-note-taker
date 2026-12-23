@@ -1,0 +1,70 @@
+import AppKit
+import CoreAudio
+import NotesCore
+import SwiftUI
+
+struct SettingsView: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var settings: Settings
+    @State private var mics: [(uid: String, name: String)] = []
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Shortcut") { ShortcutField(shortcut: $settings.shortcut) { model.applyShortcut($0 ? nil : settings.shortcut) } }
+                if model.shortcutTaken { Text("Another app already uses that shortcut. Pick a different one.").foregroundStyle(.red).font(.callout) }
+                LanguagePicker(model: model, settings: settings)
+                Picker("Microphone", selection: $settings.microphone) {
+                    Text("Same as the system").tag(String?.none)
+                    ForEach(mics, id: \.uid) { Text($0.name).tag(String?.some($0.uid)) }
+                }
+                Toggle("Open at login", isOn: .init(get: { settings.opensAtLogin }, set: { settings.opensAtLogin = $0 }))
+            }
+            Section("While taking notes") {
+                Toggle("Show the live transcript", isOn: $settings.showPanel)
+                Toggle("Play a sound at start and stop", isOn: $settings.playSounds)
+                Toggle("Stop when the call ends", isOn: $settings.stopWhenCallEnds)
+            }
+            Section("Finished notes") {
+                LabeledContent("Folder") {
+                    HStack {
+                        Text(settings.folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Button("Change…", action: chooseFolder)
+                    }
+                }
+                Toggle("Copy the transcript when done", isOn: $settings.copyWhenDone)
+            }
+            Section {
+                TextField("Your name", text: $settings.myName)
+                TextField("Names and jargon", text: $settings.vocabulary, prompt: Text("Kubernetes, Huijbregts, OKR"), axis: .vertical).lineLimit(1...4)
+            } footer: {
+                Text("Unusual words the recognizer should expect, separated by commas.").font(.callout).foregroundStyle(.secondary)
+            }
+            Section {
+                if model.voices.people.isEmpty { Text("Nobody yet").foregroundStyle(.secondary) }
+                ForEach(model.voices.people) { p in
+                    HStack {
+                        Text(p.isMe ? "\(p.name) (you)" : p.name)
+                        Spacer()
+                        Text("\(p.samples.count) \(p.samples.count == 1 ? "recording" : "recordings")").foregroundStyle(.secondary).font(.callout)
+                        Button("Forget") { model.forgetVoice(p.id) }.controlSize(.small)
+                    }
+                }
+            } header: { Text("Voices this Mac recognizes") } footer: {
+                Text("A voice is kept as 192 numbers that can't be played back. It never leaves this Mac.").font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 520, height: 640)
+        .onAppear { mics = AudioObjectID.inputs }
+    }
+
+    private func chooseFolder() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.canCreateDirectories = true
+        p.prompt = "Use This Folder"
+        if p.runModal() == .OK, let u = p.url { settings.folder = u }
+    }
+}

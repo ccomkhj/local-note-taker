@@ -1,0 +1,93 @@
+import Foundation
+
+/// Transcripts on disk: one JSON file each in Application Support (what the app reads), and one Markdown file each
+/// in a folder of your choice (what you read). Everything stays on this Mac.
+public final class NoteStore {
+    public let dataFolder: URL
+    public var exportFolder: URL
+    private var transcriptsFolder: URL { dataFolder.appendingPathComponent("Transcripts", isDirectory: true) }
+    private var voicesFile: URL { dataFolder.appendingPathComponent("voices.json") }
+
+    public init(dataFolder: URL, exportFolder: URL) {
+        self.dataFolder = dataFolder
+        self.exportFolder = exportFolder
+        // The folder holds conversations and voice fingerprints: readable by this user only.
+        try? FileManager.default.createDirectory(at: transcriptsFolder, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+    }
+
+    private func file(_ id: UUID) -> URL { transcriptsFolder.appendingPathComponent("\(id.uuidString).json") }
+
+    public func loadAll() -> [Transcript] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: transcriptsFolder, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "json" }
+            .compactMap { try? NoteStore.decoder.decode(Transcript.self, from: Data(contentsOf: $0)) }
+            .sorted { $0.startedAt > $1.startedAt }
+    }
+
+    public func save(_ t: Transcript) throws {
+        try NoteStore.encoder.encode(t).write(to: file(t.id), options: .atomic)
+    }
+
+    /// Writes the Markdown file, renaming it when the title changed. Returns the transcript with its file name set.
+    public func export(_ t: Transcript) throws -> Transcript {
+        var t = t
+        try FileManager.default.createDirectory(at: exportFolder, withIntermediateDirectories: true)
+        let wanted = NoteStore.fileName(for: t)
+        let old = t.exportedFile
+        if old == nil || NoteStore.stem(old!) != NoteStore.stem(wanted) {
+            t.exportedFile = freeName(wanted)
+        }
+        try Data(t.markdown().utf8).write(to: exportFolder.appendingPathComponent(t.exportedFile!), options: .atomic)
+        if let old, old != t.exportedFile {
+            try? FileManager.default.removeItem(at: exportFolder.appendingPathComponent(old))
+        }
+        try save(t)
+        return t
+    }
+
+    /// Removes the app's copy and returns the Markdown file, if any, for the caller to move to the Trash.
+    public func delete(_ t: Transcript) -> URL? {
+        try? FileManager.default.removeItem(at: file(t.id))
+        guard let f = t.exportedFile else { return nil }
+        let u = exportFolder.appendingPathComponent(f)
+        return FileManager.default.fileExists(atPath: u.path) ? u : nil
+    }
+
+    public func exportURL(_ t: Transcript) -> URL? { t.exportedFile.map { exportFolder.appendingPathComponent($0) } }
+
+    static func fileName(for t: Transcript) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH.mm"
+        let bad = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.newlines).union(.controlCharacters)
+        let title = t.title.components(separatedBy: bad).joined(separator: "-").trimmingCharacters(in: .whitespaces)
+        return "\(f.string(from: t.startedAt)) \(title.prefix(80)).md"
+    }
+
+    /// "Call (2).md" → "Call"
+    private static func stem(_ s: String) -> String {
+        s.replacingOccurrences(of: #"( \(\d+\))?\.md$"#, with: "", options: .regularExpression)
+    }
+
+    private func freeName(_ name: String) -> String {
+        let base = String(name.dropLast(3))
+        var n = 1, candidate = name
+        while FileManager.default.fileExists(atPath: exportFolder.appendingPathComponent(candidate).path) {
+            n += 1
+            candidate = "\(base) (\(n)).md"
+        }
+        return candidate
+    }
+
+    public func loadVoices() -> VoiceBook {
+        (try? NoteStore.decoder.decode(VoiceBook.self, from: Data(contentsOf: voicesFile))) ?? VoiceBook()
+    }
+    public func save(_ v: VoiceBook) throws {
+        try NoteStore.encoder.encode(v).write(to: voicesFile, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: voicesFile.path)
+    }
+
+    private static let encoder: JSONEncoder = { let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; return e }()
+    private static let decoder: JSONDecoder = { let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601; return d }()
+}

@@ -1,0 +1,167 @@
+import NotesCore
+import SwiftUI
+
+/// The small window that floats over the call while notes are being taken.
+struct LivePanel: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var recorder: Recorder
+    @ObservedObject var settings: Settings
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+            if let n = recorder.notice { NoticeBar(notice: n, dismiss: recorder.dismissNotice) }
+            if let s = recorder.stoppingIn { callEnded(s) }
+            lines
+        }
+        .frame(minWidth: 300, idealWidth: 360, minHeight: 180, idealHeight: 340)
+        .background(.regularMaterial)
+        .ignoresSafeArea()
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            StatusDot(state: recorder.state)
+            Text(Transcript.clock(recorder.elapsed))
+                .font(.system(size: 13, weight: .semibold, design: .rounded)).monospacedDigit()
+                .accessibilityLabel("Recording time")
+            Meter(label: "You", level: recorder.levels[.mic] ?? 0, color: .accentColor)
+            Meter(label: "Others", level: recorder.levels[.system] ?? 0, color: .orange)
+            Spacer(minLength: 4)
+            Menu {
+                LanguagePicker(model: model, settings: settings).pickerStyle(.inline).labelsHidden()
+            } label: {
+                Text(settings.locale.language.languageCode?.identifier.uppercased() ?? "–").font(.system(size: 11, weight: .semibold))
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            .help("Language being spoken")
+            .disabled(recorder.state != .recording)
+            Button { recorder.toggle() } label: {
+                if recorder.state == .finishing {
+                    ProgressView().controlSize(.small).frame(width: 44)
+                } else {
+                    Label("Stop", systemImage: "stop.fill").font(.system(size: 11, weight: .semibold)).labelStyle(.titleAndIcon)
+                }
+            }
+            .buttonStyle(.borderedProminent).tint(.red).controlSize(.small)
+            .disabled(recorder.state == .finishing)
+            .help("Stop and save (\(settings.shortcut.display))")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+    }
+
+    private func callEnded(_ s: Int) -> some View {
+        HStack {
+            Text("The call seems to be over. Stopping in \(s) s.").font(.callout)
+            Spacer()
+            Button("Keep going") { recorder.continueAfterCall() }.controlSize(.small)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(Color.orange.opacity(0.15))
+    }
+
+    private var lines: some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 9) {
+                    let t = recorder.transcript
+                    ForEach(t?.lines.suffix(80) ?? []) { l in
+                        LiveLine(name: t!.name(of: l.speaker), color: t!.color(of: l.speaker), text: l.text)
+                    }
+                    ForEach([Track.system, .mic], id: \.self) { track in
+                        if let p = recorder.partial[track], !p.isEmpty {
+                            LiveLine(name: track == .mic ? settings.displayName : "…", color: .secondary, text: p, isPartial: true)
+                        }
+                    }
+                    if t?.lines.isEmpty ?? true, recorder.partial.values.allSatisfy(\.isEmpty) {
+                        Text(recorder.state == .starting ? "Getting ready… you can already talk." : "Listening…")
+                            .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 36)
+                    }
+                    Color.clear.frame(height: 1).id("end")
+                }
+                .padding(12)
+            }
+            .defaultScrollAnchor(.bottom)
+            .onChange(of: recorder.partial) { scroll.scrollTo("end", anchor: .bottom) }
+            .onChange(of: recorder.transcript?.lines.last?.text) { scroll.scrollTo("end", anchor: .bottom) }
+        }
+    }
+}
+
+private struct LiveLine: View {
+    var name: String
+    var color: Color
+    var text: String
+    var isPartial = false
+    var body: some View {
+        (Text(name + "  ").fontWeight(.semibold).foregroundStyle(color) + Text(text).foregroundStyle(isPartial ? .secondary : .primary))
+            .font(.system(size: 13))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
+    }
+}
+
+private struct StatusDot: View {
+    var state: Recorder.State
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        Image(systemName: "circle.fill")
+            .font(.system(size: 9))
+            .foregroundStyle(state == .recording ? Color.red : .secondary)
+            .symbolEffect(.pulse, isActive: state == .recording && !reduceMotion)
+            .accessibilityLabel(state == .recording ? "Recording" : "Not recording")
+    }
+}
+
+/// Shows at a glance that each side is really being heard.
+private struct Meter: View {
+    var label: String
+    var level: Float
+    var color: Color
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(label).font(.system(size: 10)).foregroundStyle(.secondary)
+            HStack(spacing: 1.5) {
+                ForEach(0..<5) { i in
+                    Capsule().fill(level > 0.3 + Float(i) * 0.13 ? color : Color.secondary.opacity(0.25)).frame(width: 2.5, height: 10)
+                }
+            }
+        }
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label): \(level > 0.3 ? "heard" : "quiet")")
+    }
+}
+
+struct NoticeBar: View {
+    var notice: Recorder.Notice
+    var dismiss: () -> Void
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            switch notice {
+            case .noSystemAudio:
+                Text("Can't hear the others. Allow **System Audio Recording** for Local Note Taker.")
+                Spacer()
+                Button("Open Settings") { Permissions.openSettings(systemAudio: true) }.controlSize(.small)
+            case .noMicrophone:
+                Text("Can't hear you. Allow the **Microphone** for Local Note Taker, or connect one.")
+                Spacer()
+                Button("Open Settings") { Permissions.openSettings(systemAudio: false) }.controlSize(.small)
+            case .downloading(let p):
+                Text("Getting the language from Apple, once. Nothing you say is lost.")
+                Spacer()
+                ProgressView(value: p).frame(width: 70)
+            case .failed(let s):
+                Text(s)
+                Spacer()
+            }
+            if case .downloading = notice {} else {
+                Button(action: dismiss) { Image(systemName: "xmark") }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Dismiss")
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(Color.yellow.opacity(0.18))
+    }
+}

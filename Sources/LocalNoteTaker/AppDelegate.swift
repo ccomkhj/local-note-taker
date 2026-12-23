@@ -1,0 +1,212 @@
+import AppKit
+import Combine
+import NotesCore
+import SwiftUI
+
+/// Menu bar item, windows and app lifecycle.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+    private var model: AppModel!
+    private var status: NSStatusItem!
+    private var panel: NSPanel?
+    private var windows: [String: NSWindow] = [:]
+    private var watching: Set<AnyCancellable> = []
+    private var recorder: Recorder { model.recorder }
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        // A second copy would fight over the shortcut and record everything twice.
+        let mine = Bundle.main.bundleIdentifier ?? ""
+        if let other = NSRunningApplication.runningApplications(withBundleIdentifier: mine).first(where: { $0 != .current }) {
+            other.activate()
+            NSApp.terminate(nil)
+            return
+        }
+        model = AppModel()
+        model.showNote = { [weak self] _ in self?.showLibrary() }
+        NSApp.mainMenu = mainMenu()
+        status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        status.button?.imagePosition = .imageLeading
+        status.button?.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        let menu = NSMenu()
+        menu.delegate = self
+        status.menu = menu
+        recorder.$state.removeDuplicates().sink { [weak self] s in self?.stateChanged(s) }.store(in: &watching)
+        recorder.$elapsed.sink { [weak self] e in self?.updateIcon(self?.recorder.state ?? .idle, e) }.store(in: &watching)
+        recorder.$notice.removeDuplicates().sink { [weak self] n in
+            if case .failed(let s) = n, self?.recorder.state != .recording { self?.model.error = s; self?.showLibrary() }
+        }.store(in: &watching)
+        if model.settings.didSetUp { model.applyShortcut(model.settings.shortcut) } else { showSetup() }
+    }
+
+    func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if model.settings.didSetUp { showLibrary() } else { showSetup() }
+        return false
+    }
+
+    /// Quitting mid-recording saves the note first.
+    func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply {
+        guard let model, model.recorder.isActive else { return .terminateNow }
+        model.showNote = { _ in }
+        Task {
+            if recorder.state == .starting { recorder.toggle() }
+            await recorder.stop()
+            let deadline = Date().addingTimeInterval(20)
+            while recorder.isActive, Date() < deadline { try? await Task.sleep(for: .milliseconds(100)) }
+            a.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
+    // MARK: Recording state
+
+    private var last = Recorder.State.idle
+    private func stateChanged(_ s: Recorder.State) {
+        defer { last = s }
+        updateIcon(s, recorder.elapsed)
+        if s == .starting {
+            if model.settings.showPanel { showPanel() }
+            if model.settings.playSounds { NSSound(named: "Tink")?.play() }
+        }
+        if s == .finishing, model.settings.playSounds { NSSound(named: "Pop")?.play() }
+        if s == .idle, last != .idle { panel?.orderOut(nil) }
+    }
+
+    private func updateIcon(_ s: Recorder.State, _ elapsed: Double) {
+        guard let b = status?.button else { return }
+        let on = s == .recording || s == .starting
+        let name = on ? "record.circle.fill" : s == .finishing ? "ellipsis.circle" : "waveform"
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: on ? "Taking notes" : "Local Note Taker")
+        if on {
+            b.image = image?.withSymbolConfiguration(.init(paletteColors: [.white, .systemRed]))
+            b.title = " " + Transcript.clock(elapsed)
+        } else {
+            image?.isTemplate = true
+            b.image = image
+            b.title = ""
+        }
+    }
+
+    private func showPanel() {
+        if panel == nil {
+            let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 370, height: 340),
+                            styleMask: [.nonactivatingPanel, .titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            p.titleVisibility = .hidden
+            p.titlebarAppearsTransparent = true
+            for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { p.standardWindowButton(b)?.isHidden = true }
+            p.level = .floating
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            p.hidesOnDeactivate = false
+            p.isReleasedWhenClosed = false
+            p.isMovableByWindowBackground = true
+            p.title = "Live transcript"
+            p.contentView = NSHostingView(rootView: LivePanel(model: model, recorder: recorder, settings: model.settings))
+            if !p.setFrameUsingName("LivePanel"), let s = NSScreen.main?.visibleFrame {
+                p.setFrameOrigin(NSPoint(x: s.maxX - p.frame.width - 16, y: s.maxY - p.frame.height - 16))
+            }
+            p.setFrameAutosaveName("LivePanel")
+            panel = p
+        }
+        panel?.orderFrontRegardless() // without taking the keyboard away from the call
+    }
+
+    // MARK: Windows
+
+    private func show<V: View>(_ id: String, _ title: String, resizable: Bool = false, _ view: @autoclosure () -> V) {
+        let w: NSWindow
+        if let old = windows[id] { w = old } else {
+            let host = NSHostingController(rootView: view())
+            w = NSWindow(contentViewController: host)
+            w.title = title
+            w.styleMask = resizable ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.titled, .closable]
+            w.isReleasedWhenClosed = false
+            w.delegate = self
+            if resizable { w.setContentSize(NSSize(width: 980, height: 680)); w.contentMinSize = NSSize(width: 680, height: 420) }
+            w.center()
+            if resizable { w.setFrameAutosaveName(id) }
+            windows[id] = w
+        }
+        NSApp.setActivationPolicy(.regular) // so the window gets a Dock icon and ⌘Tab
+        w.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func windowWillClose(_ n: Notification) {
+        guard let w = n.object as? NSWindow else { return }
+        if let id = windows.first(where: { $0.value == w })?.key, id != "Library" { windows[id] = nil }
+        if !windows.values.contains(where: { $0 != w && $0.isVisible }) { NSApp.setActivationPolicy(.accessory) }
+    }
+
+    @objc func showLibrary() {
+        if model.selection == nil { model.selection = model.notes.first?.id }
+        show("Library", "Local Note Taker", resizable: true, LibraryView(model: model, recorder: recorder, settings: model.settings))
+    }
+    @objc private func showSettings() { show("Settings", "Settings", SettingsView(model: model, settings: model.settings)) }
+    @objc private func showSetup() {
+        show("Setup", "Local Note Taker", SetupView(model: model, settings: model.settings) { [weak self] in
+            guard let self else { return }
+            model.settings.didSetUp = true
+            model.applyShortcut(model.settings.shortcut)
+            windows["Setup"]?.close()
+            showLibrary()
+        })
+        model.applyShortcut(model.settings.shortcut)
+    }
+
+    // MARK: Menus
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let active = recorder.isActive
+        let toggle = item(active ? "Stop and Save" : "Take Notes", #selector(toggleRecording))
+        toggle.isEnabled = recorder.state != .finishing
+        toggle.badge = NSMenuItemBadge(string: model.settings.shortcut.display)
+        menu.addItem(toggle)
+        if active { menu.addItem(item("Show Live Transcript", #selector(showLive))) }
+        menu.addItem(.separator())
+        if !model.notes.isEmpty {
+            menu.addItem(.sectionHeader(title: "Recent"))
+            for n in model.notes.prefix(5) {
+                let i = item(n.title, #selector(openNote(_:)))
+                i.subtitle = n.startedAt.formatted(.relative(presentation: .named)) + " · " + Transcript.clock(n.duration)
+                i.representedObject = n.id
+                menu.addItem(i)
+            }
+        }
+        menu.addItem(item("All Notes…", #selector(showLibrary)))
+        menu.addItem(.separator())
+        menu.addItem(item("Settings…", #selector(showSettings), ","))
+        menu.addItem(item("Quit", #selector(NSApplication.terminate(_:)), "q", target: NSApp))
+        menu.autoenablesItems = false
+    }
+
+    private func item(_ title: String, _ action: Selector, _ key: String = "", target: AnyObject? = nil) -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        i.target = target ?? self
+        return i
+    }
+
+    @objc private func toggleRecording() { recorder.toggle() }
+    @objc private func showLive() { showPanel() }
+    @objc private func openNote(_ i: NSMenuItem) {
+        model.selection = i.representedObject as? UUID
+        showLibrary()
+    }
+
+    /// Needed for ⌘C, ⌘V, ⌘W and friends to work in the app's windows.
+    private func mainMenu() -> NSMenu {
+        let main = NSMenu()
+        func add(_ title: String, _ items: [NSMenuItem]) {
+            let top = NSMenuItem(title: title, action: nil, keyEquivalent: ""), sub = NSMenu(title: title)
+            items.forEach(sub.addItem)
+            top.submenu = sub
+            main.addItem(top)
+        }
+        func std(_ t: String, _ s: String, _ k: String) -> NSMenuItem { NSMenuItem(title: t, action: Selector((s)), keyEquivalent: k) }
+        add("Local Note Taker", [item("Settings…", #selector(showSettings), ","), .separator(), std("Hide Local Note Taker", "hide:", "h"),
+                                 std("Quit Local Note Taker", "terminate:", "q")])
+        add("Edit", [std("Undo", "undo:", "z"), std("Redo", "redo:", "Z"), .separator(), std("Cut", "cut:", "x"), std("Copy", "copy:", "c"),
+                     std("Paste", "paste:", "v"), std("Select All", "selectAll:", "a")])
+        add("Window", [std("Close", "performClose:", "w"), std("Minimize", "performMiniaturize:", "m"), item("All Notes", #selector(showLibrary), "0")])
+        return main
+    }
+}

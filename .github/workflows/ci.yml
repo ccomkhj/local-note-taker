@@ -1,0 +1,39 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-26, macos-26-intel] }
+    runs-on: ${{ matrix.os }}
+    concurrency: { group: "ci-${{ matrix.os }}-${{ github.ref }}", cancel-in-progress: true }
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the app
+        run: scripts/build-app.sh
+      - name: Unit tests
+        run: swift test
+      - name: Capture sound for real
+        run: scripts/ci-capture-test.sh
+      - name: Draw the windows
+        if: always()
+        run: |
+          APP="build/Local Note Taker.app/Contents/MacOS/LocalNoteTaker"
+          "$APP" --screenshots "$PWD/build/screenshots" || true
+          ls build/screenshots
+      - name: Package
+        if: always()
+        run: ditto -c -k --keepParent "build/Local Note Taker.app" build/LocalNoteTaker.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-${{ matrix.os }}
+          path: |
+            build/LocalNoteTaker.zip
+            build/screenshots
+            build/logs

@@ -35,15 +35,22 @@ public enum EchoFilter {
             let n = Double(j - i)
             let e = Double((i..<j).filter { echoed[$0] }.count)
             let o = Double((i..<j).filter { overlapped[$0] }.count)
-            let isEcho = e / n >= 0.5 && o / n >= 0.5
-            if !isEcho {
-                // You started talking right after (or before) the echo in the same breath: cut off long echoed ends.
-                var a = i, b = j
+            var a = i, b = j
+            if e / n >= 0.5 && o / n >= 0.5 {
+                // Mostly echo. What is left at either end while the others were silent is you, starting right
+                // after them or being cut off by them.
+                var tail = j, head = i
+                while tail > i, !echoed[tail - 1], !overlapped[tail - 1] { tail -= 1 }
+                while head < j, !echoed[head], !overlapped[head] { head += 1 }
+                if head - i >= 2 { keep += mic[i..<head] }
+                a = j - tail >= 2 ? tail : j
+            } else {
+                // Mostly you, with a long stretch of echo before or after it in the same breath.
                 let head = runLength(from: i, to: j, step: 1, echoed), tail = runLength(from: j - 1, to: i - 1, step: -1, echoed)
                 if head >= 4 { a = i + head }
                 if tail >= 4 { b = max(a, j - tail) }
-                keep += mic[a..<b]
             }
+            keep += mic[a..<b]
             i = j
         }
         return keep

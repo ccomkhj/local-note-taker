@@ -96,6 +96,15 @@ func text(_ w: [Word]) -> String { w.map(\.text).joined().trimmingCharacters(in:
         #expect(kept.hasSuffix("then I need the room until five and also a projector"))
         #expect(!kept.contains("Thursday"))
     }
+    @Test func keepsMyShortReplyRightAfterLongEcho() {
+        // Seen with Apple's recognizer: the echo has no full stop and I answer 0.3 s after it.
+        let sys = words("the customer in Hamburg asked again this morning", at: 10)
+        let echo = words("the customer in Hamburg asked again this morning", at: 10.2)
+        let reply = words("Thursday works for me.", at: echo.last!.end + 0.3)
+        #expect(text(EchoFilter.clean(mic: echo + reply, system: sys)) == "Thursday works for me.")
+        let before = words("so what do you think", at: 8.1)
+        #expect(text(EchoFilter.clean(mic: before + echo, system: sys)) == "so what do you think")
+    }
     @Test func leavesEverythingAloneWithHeadphones() {
         let mine = words("I think so too.", at: 3)
         #expect(EchoFilter.clean(mic: mine, system: []) == mine)

@@ -1,0 +1,37 @@
+name: probe
+on: { push: { branches: ["claude/**"], paths: [".github/workflows/probe.yml"] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-27] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - run: |
+          sw_vers; uname -m; xcodebuild -version; swift --version; ls /Applications | grep -i xcode; csrutil status
+          system_profiler SPAudioDataType
+          SDK=$(xcrun --show-sdk-path)
+          find $SDK/System/Library/Frameworks/Speech.framework -name '*.swiftinterface' | head
+          cat $(find $SDK/System/Library/Frameworks/Speech.framework -name 'arm64e*.swiftinterface' | head -1)
+      - if: always()
+        run: |
+          cat > p.swift <<'S'
+          import Speech
+          import AVFoundation
+          print("available", SpeechTranscriber.isAvailable)
+          print("supported", await SpeechTranscriber.supportedLocales.map(\.identifier))
+          print("installed", await SpeechTranscriber.installedLocales.map(\.identifier))
+          print("dict", await DictationTranscriber.supportedLocales.map(\.identifier))
+          for m in [SpeechTranscriber(locale: Locale(identifier:"en_US"), preset: .transcription)] {
+            print("status", await AssetInventory.status(forModules:[m]))
+            do { if let r = try await AssetInventory.assetInstallationRequest(supporting:[m]) { try await r.downloadAndInstall(); print("installed ok") } } catch { print("ERR", error) }
+            print("status", await AssetInventory.status(forModules:[m]))
+          }
+          let d = DictationTranscriber(locale: Locale(identifier:"en_US"), preset: .longDictation)
+          print("dstatus", await AssetInventory.status(forModules:[d]))
+          do { if let r = try await AssetInventory.assetInstallationRequest(supporting:[d]) { try await r.downloadAndInstall(); print("installed ok") } } catch { print("ERR", error) }
+          print("dstatus", await AssetInventory.status(forModules:[d]))
+          S
+          xcrun swiftc -parse-as-library -version >/dev/null 2>&1; xcrun swiftc -o p p.swift && ./p
+      - if: always()
+        run: say -v '?' | head -80

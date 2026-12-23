@@ -65,9 +65,11 @@ for m in a.meetings:
                 if t < a.minutes * 60: ref.append((t, norm(e.text), who))
     ref.sort()
     t0 = time.time()
-    out = subprocess.run([APP, "--transcribe", "-", cut, "en-US"], capture_output=True, text=True)
+    out = subprocess.run([APP, "--transcribe", "-", cut, "en-US"], capture_output=True, text=True, env={**os.environ, "LNT_DEBUG": "1"})
     if out.returncode: raise SystemExit(f"{m}: the app failed: {out.stdout[-500:]} {out.stderr[-2000:]}")
     out = out.stdout
+    os.makedirs("build/logs", exist_ok=True)
+    with open(f"build/logs/{m}.md", "w") as f: f.write(out)
     took = time.time() - t0
     hyp, who = [], None
     for line in out.splitlines():
@@ -82,3 +84,7 @@ for m in a.meetings:
     n = sum(pairs.values())
     print(f"{m}: {len({r[2] for r in ref})} people, found {len({h[1] for h in hyp})}; {len(ref)} words spoken, {len(hyp)} written, "
           f"{n / max(1, len(ref)):.0%} matched; right speaker {best / max(1, n):.1%}; {took:.0f} s for {a.minutes:.0f} min", flush=True)
+    # Where words go missing: long runs that weren't matched point to lost audio, scattered ones to the recognizer.
+    hit = {b.a + i for b in blocks for i in range(b.size)}
+    runs = [list(g) for miss, g in itertools.groupby(range(len(ref)), lambda i: i not in hit) if miss]
+    print("   longest gaps:", ", ".join(f"{ref[g[0]][0]:.0f} s: {len(g)} words" for g in sorted(runs, key=len)[-4:][::-1]), flush=True)

@@ -89,12 +89,14 @@ for file, pieces, column, per_session, per_speaker in sources(name):
             who, session = str(row["speaker_id"]), str(row[column])
             if who == "None" or sessions[who, session] >= per_session * 16000 or speakers[who] >= per_speaker * 16000:
                 continue
-            x, rate = sf.read(io.BytesIO(row["audio"]["bytes"]), dtype="int16")
+            x, rate = sf.read(io.BytesIO(row["audio"]["bytes"]), dtype="float32")  # some files hold floats, some integers
             if x.ndim > 1:
                 x = x[:, 0]
             if rate != 16000 or len(x) < 1.8 * 16000:
                 continue
-            x = x[:20 * 16000]
+            x = (np.clip(x[:20 * 16000], -1, 1) * 32767).astype(np.int16)
+            if np.abs(x).max() < 100:
+                continue  # silence teaches wrong names
             out.write(x.tobytes())
             index.append((who, session, position, len(x)))
             position += len(x)

@@ -11,6 +11,7 @@ struct SetupView: View {
     @State private var installed: Bool?
     @State private var progress: Double?
     @State private var problem: String?
+    @State private var opensAtLogin = true
     private let poll = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -41,7 +42,7 @@ struct SetupView: View {
                     }
                     Divider()
                     row("power", "Open at login", "So the shortcut always works.") {
-                        Toggle("", isOn: .init(get: { settings.opensAtLogin }, set: { settings.opensAtLogin = $0 })).toggleStyle(.switch).labelsHidden()
+                        Toggle("", isOn: $opensAtLogin).toggleStyle(.switch).labelsHidden()
                             .accessibilityLabel("Open at login")
                     }
                 }
@@ -50,7 +51,10 @@ struct SetupView: View {
             HStack {
                 Text("Let people know you're taking notes. In some countries it's the law.").font(.callout).foregroundStyle(.secondary)
                 Spacer()
-                Button("Done", action: done).keyboardShortcut(.defaultAction).controlSize(.large).disabled(mic != .granted)
+                Button("Done") {
+                    if settings.opensAtLogin != opensAtLogin { settings.opensAtLogin = opensAtLogin }
+                    done()
+                }.keyboardShortcut(.defaultAction).controlSize(.large).disabled(mic != .granted)
             }
         }
         .padding(24).frame(width: 600)

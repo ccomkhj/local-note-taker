@@ -15,10 +15,17 @@ public struct Word: Codable, Equatable, Sendable {
     /// The recognizer often delivers the full stop late, with the next phrase. Moves punctuation standing on its own to
     /// the word before it; what belongs to the previous phrase is returned separately.
     public static func attachPunctuation(_ words: [Word]) -> (leading: String, words: [Word]) {
-        var leading = "", out: [Word] = []
-        for w in words {
+        var leading = "", out: [Word] = [], space = false
+        for var w in words {
             let s = w.text.trimmingCharacters(in: .whitespaces)
-            if s.contains(where: { $0.isLetter || $0.isNumber || $0.isSymbol }) { out.append(w); continue }
+            if s.contains(where: { $0.isLetter || $0.isNumber || $0.isSymbol }) {
+                // ", " came on its own and took the space along.
+                if space || (out.isEmpty && !leading.isEmpty && TurnBuilder.needsSpace("a", w.text)), w.text.first?.isWhitespace == false { w.text = " " + w.text }
+                space = false
+                out.append(w)
+                continue
+            }
+            space = space || w.text.last?.isWhitespace == true
             if out.isEmpty { leading += s } else { out[out.count - 1].addPunctuation(s) }
         }
         return (leading, out)

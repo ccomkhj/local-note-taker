@@ -171,8 +171,7 @@ final class TrackPipe: @unchecked Sendable {
             let fill = min(timeline.silenceBefore(bufferAt: hostTime - origin, count: x.count), 3600 * VoiceFeatures.sampleRate)
             if fill > 0 { push([Float](repeating: 0, count: fill)) }
             push(x)
-            var peak: Float = 0
-            for v in x { peak = max(peak, abs(v)) }
+            let peak = x.reduce(Float(0)) { max($0, abs($1)) }
             // -60…0 dB on a 0…1 scale
             let sound = peak > 0, l = max(0, min(1, 1 + log10(max(peak, 1e-6)) / 3))
             levelLock.withLock {

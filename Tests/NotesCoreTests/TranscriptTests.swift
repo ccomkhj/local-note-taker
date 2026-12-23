@@ -30,6 +30,12 @@ func text(_ w: [Word]) -> String { w.map(\.text).joined().trimmingCharacters(in:
         #expect(last.text == " files.")
         #expect(Word.attachPunctuation([Word(" €", 0, 1)]).words.count == 1)
     }
+    @Test func keepsTheSpaceAfterAComma() {
+        let w = [Word("Guten", 0, 1), Word(" Morgen", 1, 2), Word(", ", 2, 2.1), Word("zusammen", 2.1, 3), Word(",", 3, 3.1), Word(" fangen", 3.1, 4)]
+        #expect(text(Word.attachPunctuation(w).words) == "Guten Morgen, zusammen, fangen")
+        #expect(text(Word.attachPunctuation([Word("你好", 0, 1), Word("，", 1, 1.1), Word("世界", 1.1, 2)]).words) == "你好，世界")
+        #expect(Word.attachPunctuation([Word(".", 0, 0.1), Word("Then", 0.1, 1)]).words.map(\.text) == [" Then"])
+    }
 }
 
 @Suite struct Turns {

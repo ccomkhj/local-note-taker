@@ -101,14 +101,15 @@ final class Transcriber: Recognizer, @unchecked Sendable {
     func finish() async -> Bool {
         finishing.withLock { $0 = true }
         feedInput.finish()
-        var ok = true
-        do { try await analyzer.finalizeAndFinishThroughEndOfInput() } catch {
-            log.error("finish: \(error.localizedDescription, privacy: .public)")
-            await analyzer.cancelAndFinishNow()
-            ok = false
+        Task { [analyzer] in
+            do { try await analyzer.finalizeAndFinishThroughEndOfInput() } catch {
+                log.error("finish: \(error.localizedDescription, privacy: .public)")
+                await analyzer.cancelAndFinishNow()
+            }
         }
-        let read = await reader?.value ?? true
-        return ok && read
+        // The results end when the analyzer is done, for better or worse. Waiting for the analyzer itself isn't safe:
+        // once it has failed it may never answer.
+        return await reader?.value ?? false
     }
 
     func cancel() async {

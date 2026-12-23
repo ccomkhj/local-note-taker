@@ -15,6 +15,7 @@ final class Settings: ObservableObject {
     @Published var folder: URL { didSet { d.set(folder.path, forKey: "folder") } }
     @Published var vocabulary: String { didSet { d.set(vocabulary, forKey: "vocabulary") } }
     @Published var stopWhenCallEnds: Bool { didSet { d.set(stopWhenCallEnds, forKey: "stopWhenCallEnds") } }
+    @Published var openWhenDone: Bool { didSet { d.set(openWhenDone, forKey: "openWhenDone") } }
     @Published var copyWhenDone: Bool { didSet { d.set(copyWhenDone, forKey: "copyWhenDone") } }
     @Published var showPanel: Bool { didSet { d.set(showPanel, forKey: "showPanel") } }
     @Published var playSounds: Bool { didSet { d.set(playSounds, forKey: "playSounds") } }
@@ -39,6 +40,7 @@ final class Settings: ObservableObject {
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Meeting Notes", isDirectory: true)
         vocabulary = d.string(forKey: "vocabulary") ?? ""
         stopWhenCallEnds = d.object(forKey: "stopWhenCallEnds") as? Bool ?? true
+        openWhenDone = d.object(forKey: "openWhenDone") as? Bool ?? true
         copyWhenDone = d.bool(forKey: "copyWhenDone")
         showPanel = d.object(forKey: "showPanel") as? Bool ?? true
         playSounds = d.object(forKey: "playSounds") as? Bool ?? true

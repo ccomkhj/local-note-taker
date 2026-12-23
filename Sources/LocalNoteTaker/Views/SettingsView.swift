@@ -32,6 +32,7 @@ struct SettingsView: View {
                         Button("Change…", action: chooseFolder)
                     }
                 }
+                Toggle("Open the note when done", isOn: $settings.openWhenDone)
                 Toggle("Copy the transcript when done", isOn: $settings.copyWhenDone)
             }
             Section {

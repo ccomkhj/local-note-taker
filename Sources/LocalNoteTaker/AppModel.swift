@@ -69,7 +69,7 @@ final class AppModel: ObservableObject {
         notes.insert(saved, at: 0)
         selection = saved.id
         if settings.copyWhenDone { copy(saved) }
-        showNote(saved.id)
+        if settings.openWhenDone { showNote(saved.id) }
     }
 
     private func persist(_ t: Transcript) -> Transcript {

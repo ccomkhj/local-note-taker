@@ -3,3 +3,7 @@ build/
 .DS_Store
 *.xcodeproj
 .swiftpm/
+training/pack/
+training/data/
+__pycache__/
+*.pt

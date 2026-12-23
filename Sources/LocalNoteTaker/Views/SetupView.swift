@@ -30,7 +30,7 @@ struct SetupView: View {
                         permission(system, systemAudio: true) { system = await Permissions.requestSystemAudio() ? .granted : .denied }
                     }
                     Divider()
-                    row("character.bubble", "Languages", "All you use in calls. Downloaded once, from Apple.") {
+                    row("character.bubble", "Languages", "The ones you speak in calls.") {
                         HStack {
                             LanguagesMenu(model: model, settings: settings).frame(maxWidth: 190)
                             language

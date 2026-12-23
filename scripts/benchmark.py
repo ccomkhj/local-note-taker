@@ -17,8 +17,8 @@ a = p.parse_args()
 os.makedirs(a.cache, exist_ok=True)
 
 
-def get(url, path):
-    for wait in (0, 5, 15, 30, 60):
+def get(url, path, waits=(0, 5, 15, 30, 60)):
+    for wait in waits:
         if os.path.exists(path): return path
         time.sleep(wait)
         try:
@@ -28,12 +28,30 @@ def get(url, path):
     raise SystemExit(f"could not download {url}")
 
 
+# The same recordings on Hugging Face, several to a file, for when the university's server is down.
+MIRROR = "https://huggingface.co/datasets/diarizers-community/ami/resolve/main/ihm/test-{:05d}-of-00003.parquet"
+MIRRORED = [["EN2002b", "TS3003a", "ES2004c", "ES2004b", "TS3003b", "IS1009a"], ["IS1009d", "IS1009b", "EN2002d", "TS3003c", "ES2004d"],
+            ["TS3003d", "ES2004a", "EN2002c", "IS1009c", "EN2002a"]]
+
+
+def audio(m):
+    path = f"{a.cache}/{m}.wav"
+    try: return get(f"{BASE}/AMICorpusMirror//amicorpus/{m}/audio/{m}.Mix-Headset.wav", path, (0, 5))
+    except SystemExit:
+        n = next((i for i, names in enumerate(MIRRORED) if m in names), None)
+        if n is None: raise
+    import pyarrow.parquet as pq  # pip install pyarrow
+    for r in pq.read_table(get(MIRROR.format(n), f"{a.cache}/{n}.parquet"), columns=["audio"])["audio"].to_pylist():
+        with open(f"{a.cache}/{r['path'].split('.')[0]}.wav", "wb") as f: f.write(r["bytes"])
+    return path
+
+
 norm = lambda w: re.sub(r"[^a-z0-9]", "", w.lower())
 notes = get(f"{BASE}/AMICorpusAnnotations/ami_public_manual_1.6.2.zip", f"{a.cache}/annotations.zip")
 if not os.path.isdir(f"{a.cache}/words"): zipfile.ZipFile(notes).extractall(a.cache)
 
 for m in a.meetings:
-    full = get(f"{BASE}/AMICorpusMirror//amicorpus/{m}/audio/{m}.Mix-Headset.wav", f"{a.cache}/{m}.wav")
+    full = audio(m)
     cut = f"{a.cache}/{m}-cut.wav"
     with wave.open(full) as r, wave.open(cut, "w") as w:
         w.setparams(r.getparams())

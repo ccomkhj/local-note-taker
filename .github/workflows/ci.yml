@@ -38,7 +38,10 @@ jobs:
         run: scripts/ci-speech-test.sh
       - name: Score real meetings
         if: ${{ !cancelled() && matrix.os != 'macos-26-intel' && contains(github.event.head_commit.message, '[benchmark]') }}
-        run: python3 scripts/benchmark.py ES2004a IS1009a TS3003a EN2002a --minutes 10 | tee build/logs/benchmark.txt
+        run: |
+          set -o pipefail
+          python3 -m venv build/venv && build/venv/bin/pip install -q pyarrow
+          build/venv/bin/python scripts/benchmark.py ES2004a IS1009a TS3003a EN2002a --minutes 10 | tee build/logs/benchmark.txt
       - name: Draw the windows
         if: ${{ !cancelled() }}
         run: |

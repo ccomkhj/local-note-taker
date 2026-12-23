@@ -120,7 +120,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             w.styleMask = resizable ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.titled, .closable]
             w.isReleasedWhenClosed = false
             w.delegate = self
-            if resizable { w.setContentSize(NSSize(width: 980, height: 680)); w.contentMinSize = NSSize(width: 680, height: 420) }
+            if resizable { w.setContentSize(NSSize(width: 980, height: 680)); w.contentMinSize = NSSize(width: 680, height: 420) } else {
+                // SwiftUI would only size the window once it shows, growing it off the screen after centering.
+                host.view.layoutSubtreeIfNeeded()
+                w.setContentSize(host.view.fittingSize)
+            }
             w.center()
             if resizable { w.setFrameAutosaveName(id) }
             windows[id] = w

@@ -9,9 +9,9 @@ import subprocess, sys, wave, array
 d = sys.argv[1]; R = 16000
 # track, voice, text; each line starts half a second after the previous one ends
 S = [("sys","Samantha","Good morning everybody. Let's start with the release. The import is still slow for large files."),
-     ("mic","Fred","I looked at it yesterday. It reads the whole file twice, so that is an easy win."),
+     ("mic","Karen","I looked at it yesterday. It reads the whole file twice, so that is an easy win."),
      ("sys","Daniel","Can we get that in before Thursday? The customer in Hamburg asked again this morning."),
-     ("mic","Fred","Thursday works for me. I will open the pull request this afternoon."),
+     ("mic","Karen","Thursday works for me. I will open the pull request this afternoon."),
      ("sys","Samantha","Perfect. Then the only open point is the documentation. I can take that this week."),
      ("sys","Daniel","I will send you the list of settings right after this call, and we can talk about it on Friday.")]
 def say(v, t):
@@ -31,7 +31,7 @@ python3 "$T/make.py" "$T"
 bad=0
 for m in mic echo; do
   echo "=== $m"
-  "$BIN" --transcribe "$T/$m.wav" "$T/sys.wav" en-US 2>&1 | tee "build/logs/speech-$m.txt"
+  LNT_DEBUG=1 "$BIN" --transcribe "$T/$m.wav" "$T/sys.wav" en-US 2>&1 | tee "build/logs/speech-$m.txt"
   [ "${PIPESTATUS[0]}" = 0 ] || bad=1
 done
 exit $bad

@@ -182,8 +182,11 @@ final class Recorder: ObservableObject {
         lastUpdate = HostClock.now
         partial[track] = nil
         switch track {
-        case .mic: micWords += u.words
+        case .mic:
+            if !micWords.isEmpty { micWords[micWords.count - 1].addPunctuation(u.punctuation) }
+            micWords += u.words
         case .system:
+            if !systemWords.isEmpty { systemWords[systemWords.count - 1].word.addPunctuation(u.punctuation) }
             systemWords += zip(u.words, u.speakers).map { .init($0, "s\($1 + 1)") }
             systemVoices = u.voices
             lastSystemWord = HostClock.now
@@ -262,12 +265,18 @@ final class Recorder: ObservableObject {
         state = .finishing
         stoppingIn = nil
         ticker?.cancel()
-        let duration = HostClock.now - origin
+        var duration = HostClock.now - origin
         await closeCaptures()
         await finishRecognition()
 
         guard var t = transcript else { return }
+        duration = max(duration, micWords.last?.end ?? 0, systemWords.last?.word.end ?? 0)
         t.duration = duration
+        if ProcessInfo.processInfo.environment["LNT_DEBUG"] != nil {
+            for (n, w) in [("mic", micWords), ("system", systemWords.map(\.word))] {
+                print("[\(n)]", w.map { String(format: "%.1f:%@", $0.start, $0.text.trimmingCharacters(in: .whitespaces)) }.joined(separator: " "))
+            }
+        }
         let input = Assembler.Input(mic: micWords, system: systemWords.map(\.word),
                                     micSeparator: pipes[.mic]?.separator, systemSeparator: pipes[.system]?.separator)
         let book = voices(), name = settings.displayName

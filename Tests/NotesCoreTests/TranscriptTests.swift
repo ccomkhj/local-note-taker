@@ -19,6 +19,19 @@ func text(_ w: [Word]) -> String { w.map(\.text).joined().trimmingCharacters(in:
     }
 }
 
+@Suite struct Punctuation {
+    @Test func lateFullStopGoesBack() {
+        let (lead, w) = Word.attachPunctuation([Word(".", 5, 5.1), Word(" Can", 5.1, 5.3), Word(" we", 5.3, 5.5), Word("?", 5.5, 5.6)])
+        #expect(lead == "." && w.map(\.text) == [" Can", " we?"])
+        var last = Word(" files", 4, 5)
+        last.addPunctuation(lead)
+        #expect(last.text == " files.")
+        last.addPunctuation(".")
+        #expect(last.text == " files.")
+        #expect(Word.attachPunctuation([Word(" €", 0, 1)]).words.count == 1)
+    }
+}
+
 @Suite struct Turns {
     @Test func interleavesSpeakersByTime() {
         let me = words("How are you today?", at: 0).map { TurnBuilder.Tagged($0, "me") }

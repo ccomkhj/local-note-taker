@@ -12,6 +12,23 @@ public struct Word: Codable, Equatable, Sendable {
     }
     public var mid: Double { (start + end) / 2 }
 
+    /// The recognizer often delivers the full stop late, with the next phrase. Moves punctuation standing on its own to
+    /// the word before it; what belongs to the previous phrase is returned separately.
+    public static func attachPunctuation(_ words: [Word]) -> (leading: String, words: [Word]) {
+        var leading = "", out: [Word] = []
+        for w in words {
+            let s = w.text.trimmingCharacters(in: .whitespaces)
+            if s.contains(where: { $0.isLetter || $0.isNumber || $0.isSymbol }) { out.append(w); continue }
+            if out.isEmpty { leading += s } else { out[out.count - 1].addPunctuation(s) }
+        }
+        return (leading, out)
+    }
+    public mutating func addPunctuation(_ s: String) {
+        guard !s.isEmpty, let last = text.last(where: { !$0.isWhitespace }), !last.isPunctuation else { return }
+        while text.last?.isWhitespace == true { text.removeLast() }
+        text += s
+    }
+
     /// Splits one timed piece of recognizer output into words, sharing its time out by length. Spacing is kept on
     /// the words, so stringing them together gives the original text back.
     public static func split(_ text: String, _ start: Double, _ end: Double) -> [Word] {

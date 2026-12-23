@@ -131,6 +131,8 @@ final class Transcriber: Recognizer, @unchecked Sendable {
         return all.sorted { displayName($0) < displayName($1) }
     }
 
+    static func modelName(_ l: Locale) async -> String { String(describing: type(of: await module(l).0)) }
+
     static func displayName(_ l: Locale) -> String {
         Locale.current.localizedString(forIdentifier: l.identifier) ?? l.identifier
     }

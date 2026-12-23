@@ -34,6 +34,7 @@ enum DevTools {
         let m = scratchModel()
         if a.count > 3 { m.settings.language = a[3] }
         var files: [Track: URL] = [:]
+        print("model:", await Transcriber.modelName(m.settings.locale))
         for (t, i) in [(Track.mic, 1), (.system, 2)] where a.count > i && a[i] != "-" { files[t] = URL(fileURLWithPath: a[i]) }
         await m.recorder.start(fileSources: files)
         guard m.recorder.state == .recording else {

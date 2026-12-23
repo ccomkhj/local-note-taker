@@ -5,6 +5,8 @@ import os
 /// One track from audio to attributed words: keeps time, feeds the recognizer, and works out who is speaking.
 final class TrackPipe: @unchecked Sendable {
     struct Update: Sendable {
+        /// Belongs to the end of the previous update.
+        var punctuation: String
         var words: [Word]
         var speakers: [Int]
         var voices: [SpeakerSeparator.Voice]
@@ -77,11 +79,15 @@ final class TrackPipe: @unchecked Sendable {
     }
 
     private func finished(_ raw: [Word], offset: Double) async {
-        guard !raw.isEmpty else { return }
-        let words = raw.map { Word($0.text, $0.start + offset, $0.end + offset) }
+        let (punctuation, phrase) = Word.attachPunctuation(raw)
+        guard !phrase.isEmpty else {
+            if !punctuation.isEmpty { await onUpdate(Update(punctuation: punctuation, words: [], speakers: [], voices: separator?.liveVoices ?? [])) }
+            return
+        }
+        let words = phrase.map { Word($0.text, $0.start + offset, $0.end + offset) }
         let slice = await onQueue { self.history.slice(from: words[0].start - 1, to: words[words.count - 1].end + 1) }
         let speakers = separator?.add(words: words, audio: slice.audio, audioStart: slice.start) ?? [Int](repeating: 0, count: words.count)
-        await onUpdate(Update(words: words, speakers: speakers, voices: separator?.liveVoices ?? []))
+        await onUpdate(Update(punctuation: punctuation, words: words, speakers: speakers, voices: separator?.liveVoices ?? []))
     }
 
     func finish() async {

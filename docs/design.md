@@ -17,7 +17,7 @@ The tap also hears music, videos and notification sounds. Speech in those ends u
 
 `SpeechAnalyzer` with `SpeechTranscriber`, the on-device model Apple introduced in macOS 26 for long conversations and distant speakers. For languages it doesn't cover, `DictationTranscriber` stands in. macOS downloads the language model once and shares it with the rest of the system.
 
-Apple's recognizer has to be told the language. If you use several, the app plays the first eight seconds of speech to the recognizer of each and compares how sure they are. The difference is large (typically over 0.85 for the right language, under 0.5 for the wrong ones). If it isn't your usual language, the beginning is done over.
+Apple's recognizer has to be told the language. If you use several, the app plays the first eight seconds of speech to the recognizer of each and compares how sure they are. The difference is large: in a small test with English, German and Korean, 0.85 to 0.98 for the right language and 0.04 to 0.45 for the wrong ones. If it isn't your usual language, the beginning is done over.
 
 ## Who is speaking
 

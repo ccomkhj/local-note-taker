@@ -29,9 +29,11 @@ struct LivePanel: View {
             MeterPair(recorder: recorder, meters: recorder.meters)
             Spacer(minLength: 4)
             Menu {
-                LanguagePicker(model: model, settings: settings).pickerStyle(.inline).labelsHidden()
+                LanguageList(model: model, chosen: settings.languages) { id, name in
+                    Toggle(name, isOn: .init(get: { recorder.language == id }, set: { if $0 { Task { await recorder.use(language: id) } } }))
+                }
             } label: {
-                Text(settings.locale.language.languageCode?.identifier.uppercased() ?? "–").font(.system(size: 11, weight: .semibold))
+                Text(Locale(identifier: recorder.language).language.languageCode?.identifier.uppercased() ?? "–").font(.system(size: 11, weight: .semibold))
             }
             .menuStyle(.borderlessButton).fixedSize()
             .help("Language being spoken")

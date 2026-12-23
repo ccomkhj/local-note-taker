@@ -11,7 +11,7 @@ public enum EchoFilter {
     public static func clean(mic: [Word], system: [Word]) -> [Word] {
         guard !mic.isEmpty, !system.isEmpty else { return mic }
         let sys = system.map { (key($0.text), $0) }
-        var echoed = [Bool](repeating: false, count: mic.count)
+        var match = [Int?](repeating: nil, count: mic.count) // the system word this one repeats
         var overlapped = [Bool](repeating: false, count: mic.count)
         var lo = 0
         for (i, w) in mic.enumerated() {
@@ -21,9 +21,19 @@ public enum EchoFilter {
             while j < sys.count, sys[j].1.start <= w.end + tolerance {
                 let s = sys[j].1
                 if min(s.end, w.end) - max(s.start, w.start) > -0.15 { overlapped[i] = true }
-                if abs(s.start - w.start) <= tolerance, similar(k, sys[j].0) { echoed[i] = true }
+                let apart = abs(s.start - w.start)
+                if apart <= tolerance, similar(k, sys[j].0), match[i].map({ apart < abs(sys[$0].1.start - w.start) }) ?? true { match[i] = j }
                 j += 1
             }
+        }
+        let echoed = match.map { $0 != nil }
+        /// Whether the mic words `r`, next to the echo of system word `at`, are misheard echo too: the others went on
+        /// (`step` 1) or had been (`step` -1) talking about as much then.
+        func isMisheard(_ r: Range<Int>, nextTo at: Int, step: Int) -> Bool {
+            let from = mic[r.lowerBound].start - tolerance, to = mic[r.upperBound - 1].end + tolerance
+            var n = 0, k = at + step
+            while sys.indices.contains(k), sys[k].1.end >= from, sys[k].1.start <= to { n += 1; k += step }
+            return n * 2 >= r.count
         }
         // Judge whole phrases, not single words: in a phrase that is mostly echo the leftovers are misheard echo;
         // in a phrase that is mostly not, the matches are coincidence ("yes", "the").
@@ -37,13 +47,11 @@ public enum EchoFilter {
             let o = Double((i..<j).filter { overlapped[$0] }.count)
             var a = i, b = j
             if e / n >= 0.5 && o / n >= 0.5 {
-                // Mostly echo. What is left at either end while the others were silent is you, starting right
-                // after them or being cut off by them.
-                var tail = j, head = i
-                while tail > i, !echoed[tail - 1], !overlapped[tail - 1] { tail -= 1 }
-                while head < j, !echoed[head], !overlapped[head] { head += 1 }
-                if head - i >= 2 { keep += mic[i..<head] }
-                a = j - tail >= 2 ? tail : j
+                // Mostly echo. What is left at either end is you, starting right after them or being cut off by them.
+                // Word times are too rough to tell, but the order of the words isn't.
+                let first = (i..<j).first { echoed[$0] }!, last = (i..<j).last { echoed[$0] }!
+                if first - i >= 2, !isMisheard(i..<first, nextTo: match[first]!, step: -1) { keep += mic[i..<first] }
+                a = j - last > 2 && !isMisheard((last + 1)..<j, nextTo: match[last]!, step: 1) ? last + 1 : j
             } else {
                 // Mostly you, with a long stretch of echo before or after it in the same breath.
                 let head = runLength(from: i, to: j, step: 1, echoed), tail = runLength(from: j - 1, to: i - 1, step: -1, echoed)

@@ -13,7 +13,12 @@ struct SettingsView: View {
             Section {
                 LabeledContent("Shortcut") { ShortcutField(shortcut: $settings.shortcut) { model.applyShortcut($0 ? nil : settings.shortcut) } }
                 if model.shortcutTaken { Text("Another app already uses that shortcut. Pick a different one.").foregroundStyle(.red).font(.callout) }
-                LanguagePicker(model: model, settings: settings)
+                LabeledContent {
+                    LanguagesMenu(model: model, settings: settings).fixedSize()
+                } label: {
+                    Text("Languages")
+                    Text("Tick all you use in calls. The app finds out which one is spoken.")
+                }
                 Picker("Microphone", selection: $settings.microphone) {
                     Text("Same as the system").tag(String?.none)
                     ForEach(mics, id: \.uid) { Text($0.name).tag(String?.some($0.uid)) }

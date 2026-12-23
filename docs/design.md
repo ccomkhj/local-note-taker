@@ -17,6 +17,8 @@ The tap also hears music, videos and notification sounds. Speech in those ends u
 
 `SpeechAnalyzer` with `SpeechTranscriber`, the on-device model Apple introduced in macOS 26 for long conversations and distant speakers. For languages it doesn't cover, `DictationTranscriber` stands in. macOS downloads the language model once and shares it with the rest of the system.
 
+Apple's recognizer has to be told the language. If you use several, the app plays the first eight seconds of speech to the recognizer of each and compares how sure they are. The difference is large (typically over 0.85 for the right language, under 0.5 for the wrong ones). If it isn't your usual language, the beginning is done over.
+
 ## Who is speaking
 
 Apple offers no API for telling speakers apart, so the app has its own, in `Sources/NotesCore/SpeakerSeparator.swift`:
@@ -37,6 +39,7 @@ This works on text, not sound. Apple's own echo cancellation was left out on pur
 ## Staying alive
 
 - Capture starts the moment you press the shortcut. If the recognizer needs a few seconds, the audio waits for it.
+- If recognition breaks off in the middle, a new recognizer continues after the last finished word; the audio since then is still in memory.
 - When a device disappears or the default changes (AirPods!), capture reopens on the new one, and the hole is filled with silence so both tracks stay aligned.
 - The note is saved every ten seconds while recording. After a crash it's there at the next launch.
 

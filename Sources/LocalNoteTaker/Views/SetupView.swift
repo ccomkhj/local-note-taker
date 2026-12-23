@@ -30,9 +30,9 @@ struct SetupView: View {
                         permission(system, systemAudio: true) { system = await Permissions.requestSystemAudio() ? .granted : .denied }
                     }
                     Divider()
-                    row("character.bubble", "Language", "Apple's speech recognition, downloaded once.") {
+                    row("character.bubble", "Languages", "All you use in calls. Downloaded once, from Apple.") {
                         HStack {
-                            LanguagePicker(model: model, settings: settings).labelsHidden().frame(maxWidth: 190)
+                            LanguagesMenu(model: model, settings: settings).frame(maxWidth: 190)
                             language
                         }
                     }
@@ -59,7 +59,7 @@ struct SetupView: View {
         }
         .padding(24).frame(width: 600)
         .onReceive(poll) { _ in refresh() }
-        .task(id: settings.language) { await checkLanguage() }
+        .task(id: settings.languages) { await checkLanguage() }
     }
 
     private func row<C: View>(_ icon: String, _ title: String, _ text: String, @ViewBuilder _ control: () -> C) -> some View {
@@ -99,12 +99,19 @@ struct SetupView: View {
     }
     private func checkLanguage() async {
         installed = nil
-        installed = await Transcriber.isInstalled(settings.locale)
+        var all = true
+        for l in settings.languages where await !Transcriber.isInstalled(Locale(identifier: l)) { all = false }
+        installed = all
     }
     private func download() async {
         progress = 0
         problem = nil
-        do { try await Transcriber.install(settings.locale) { progress = $0 } } catch { problem = "The language couldn't be downloaded. \(error.localizedDescription)" }
+        do {
+            let all = settings.languages.map(Locale.init(identifier:))
+            for (i, l) in all.enumerated() where await !Transcriber.isInstalled(l) {
+                try await Transcriber.install(l, keeping: all) { progress = (Double(i) + $0) / Double(all.count) }
+            }
+        } catch { problem = "The language couldn't be downloaded. \(error.localizedDescription)" }
         progress = nil
         await checkLanguage()
     }

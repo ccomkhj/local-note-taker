@@ -34,8 +34,13 @@ final class AppModel: ObservableObject {
         recoverInterrupted()
         settings.$folder.sink { [store] in store.exportFolder = $0 }.store(in: &watching)
         settings.$shortcut.dropFirst().sink { [weak self] s in self?.applyShortcut(s) }.store(in: &watching)
-        settings.$language.dropFirst().removeDuplicates().sink { [weak self] _ in
-            Task { await self?.recorder.changeLanguage() } // after the new value is in place
+        // A language added later is fetched right away, so that it's there for the next call.
+        settings.$languages.dropFirst().sink { l in
+            guard settings.didSetUp else { return }
+            Task {
+                let all = l.map(Locale.init(identifier:))
+                for x in all where await !Transcriber.isInstalled(x) { try? await Transcriber.install(x, keeping: all) { _ in } }
+            }
         }.store(in: &watching)
         hotKeys.onFire = { [weak self] in self?.recorder.toggle() }
         Task { languages = await Transcriber.languages() }

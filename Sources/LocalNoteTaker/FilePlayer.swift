@@ -1,9 +1,11 @@
 import AVFoundation
 import NotesCore
 
-/// Plays an audio file into a track as if it had been captured live, faster than real time. Used by `--transcribe`.
+/// Plays an audio file into a track as if it had been captured live, as fast as possible or at `LNT_PACE` times
+/// real time. Used by `--transcribe`.
 enum FilePlayer {
-    static func play(_ url: URL, into pipe: TrackPipe, origin: Double) throws {
+    static func play(_ url: URL, into pipe: TrackPipe, origin: Double) async throws {
+        let pace = ProcessInfo.processInfo.environment["LNT_PACE"].flatMap(Double.init)
         let f = try AVAudioFile(forReading: url)
         guard let resampler = Resampler(from: f.processingFormat.sampleRate) else { throw AudioError("Unsupported file.") }
         var t = origin
@@ -14,6 +16,7 @@ enum FilePlayer {
             let x = resampler.convert(Array(UnsafeBufferPointer(start: b.floatChannelData![0], count: Int(b.frameLength))))
             pipe.receive(x, hostTime: t)
             t += Double(x.count) / Double(VoiceFeatures.sampleRate)
+            if let pace { try? await Task.sleep(for: .seconds(Double(x.count) / Double(VoiceFeatures.sampleRate) / pace)) }
         }
     }
 }

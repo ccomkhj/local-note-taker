@@ -6,7 +6,7 @@ import SwiftUI
 
 /// Command-line helpers for testing the app without clicking through it:
 ///
-///     LocalNoteTaker --transcribe mic.wav others.wav [language]   print the finished note ("-" for no file)
+///     LocalNoteTaker --transcribe mic.wav others.wav [language,…]   print the finished note ("-" for no file)
 ///     LocalNoteTaker --which-language file.wav en-US de-DE …      how sure each language's recognizer is
 ///     LocalNoteTaker --capture-test [seconds]                     check that both tracks deliver audio
 ///     LocalNoteTaker --screenshots folder                         draw the app's windows with sample notes
@@ -35,15 +35,16 @@ enum DevTools {
 
     private static func transcribe(_ a: [String]) async -> Int32 {
         let m = scratchModel()
-        if a.count > 3 { m.settings.language = a[3] }
+        if a.count > 3 { m.settings.languages = a[3].split(separator: ",").map(String.init) }
         var files: [Track: URL] = [:]
-        print("model:", await Transcriber.modelName(m.settings.locale))
+        print("model:", await Transcriber.modelName(Locale(identifier: m.settings.languages[0])))
         for (t, i) in [(Track.mic, 1), (.system, 2)] where a.count > i && a[i] != "-" { files[t] = URL(fileURLWithPath: a[i]) }
         await m.recorder.start(fileSources: files)
         guard m.recorder.state == .recording else {
             print("failed: \(String(describing: m.recorder.notice))")
             return 1
         }
+        await m.recorder.waitForFiles()
         await m.recorder.stop()
         guard let t = m.notes.first else { print("nothing recognized"); return 2 }
         print(t.markdown())
@@ -163,6 +164,7 @@ final class ScriptedRecognizer: Recognizer, @unchecked Sendable {
         await t?.value
         return true
     }
+    func cancel() async {}
 }
 
 enum Samples {

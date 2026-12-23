@@ -9,7 +9,8 @@ final class Settings: ObservableObject {
     private let d: UserDefaults
 
     @Published var shortcut: Shortcut { didSet { save(shortcut, "shortcut") } }
-    @Published var language: String { didSet { d.set(language, forKey: "language") } }
+    /// The languages spoken in the user's calls, the usual one first. Never empty.
+    @Published var languages: [String] { didSet { d.set(languages, forKey: "languages") } }
     @Published var myName: String { didSet { d.set(myName, forKey: "myName") } }
     @Published var microphone: String? { didSet { d.set(microphone, forKey: "microphone") } }
     @Published var folder: URL { didSet { d.set(folder.path, forKey: "folder") } }
@@ -21,7 +22,6 @@ final class Settings: ObservableObject {
     @Published var playSounds: Bool { didSet { d.set(playSounds, forKey: "playSounds") } }
     @Published var didSetUp: Bool { didSet { d.set(didSetUp, forKey: "didSetUp") } }
 
-    var locale: Locale { Locale(identifier: language) }
     var displayName: String {
         let n = myName.trimmingCharacters(in: .whitespaces)
         return n.isEmpty ? "Me" : n
@@ -33,7 +33,8 @@ final class Settings: ObservableObject {
     init(_ d: UserDefaults = .standard) {
         self.d = d
         shortcut = d.data(forKey: "shortcut").flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .standard
-        language = d.string(forKey: "language") ?? Locale(identifier: Locale.preferredLanguages.first ?? "en-US").identifier(.bcp47)
+        let l = d.stringArray(forKey: "languages") ?? []
+        languages = l.isEmpty ? [Locale(identifier: Locale.preferredLanguages.first ?? "en-US").identifier(.bcp47)] : l
         myName = d.string(forKey: "myName") ?? NSFullUserName().split(separator: " ").first.map(String.init) ?? "Me"
         microphone = d.string(forKey: "microphone")
         folder = d.string(forKey: "folder").map { URL(fileURLWithPath: $0, isDirectory: true) }

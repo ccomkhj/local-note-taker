@@ -105,6 +105,19 @@ func text(_ w: [Word]) -> String { w.map(\.text).joined().trimmingCharacters(in:
         let before = words("so what do you think", at: 8.1)
         #expect(text(EchoFilter.clean(mic: before + echo, system: sys)) == "so what do you think")
     }
+    @Test func sortsOutRealRecognizerOutput() {
+        // Word times as Apple's recognizer gave them: "Thursday" seems to start before "morning" on the other track.
+        func timed(_ s: String) -> [Word] {
+            let p = s.split(separator: " ").map { $0.split(separator: ":") }
+            return p.indices.map { i in
+                let t = Double(p[i][0])!
+                return Word(" " + p[i][1], t, i + 1 < p.count ? min(Double(p[i + 1][0])!, t + 0.6) : t + 0.4)
+            }
+        }
+        let sys = timed("13.6:The 13.8:customer 14.5:in 14.6:Hamburg 15.2:asked 15.4:to 15.5:gain 15.9:this 16.0:morning 21.1:perfect 21.9:then")
+        let mic = timed("13.8:The 14.0:customer 14.6:in 14.7:Hamburg 15.0:and 15.2:asked 15.2:again 15.4:this 15.5:morning 15.7:Thursday 16.4:works 16.6:for 16.7:me. 18.8:I 18.9:will 21.8:Perfect 22.1:then")
+        #expect(text(EchoFilter.clean(mic: mic, system: sys)) == "Thursday works for me. I will")
+    }
     @Test func leavesEverythingAloneWithHeadphones() {
         let mine = words("I think so too.", at: 3)
         #expect(EchoFilter.clean(mic: mine, system: []) == mine)
@@ -190,6 +203,20 @@ func text(_ w: [Word]) -> String { w.map(\.text).joined().trimmingCharacters(in:
         h.pendingFrom = 19
         h.append([Float](repeating: 20, count: 16000))
         #expect(h.slice(from: 0, to: 21).start == 19)
+    }
+}
+
+@Suite struct Languages {
+    @Test func choosesTheClearWinner() {
+        // Measured with Apple's recognizers on the same sentence in English, German and Korean.
+        #expect(LanguageGuess.choose(current: "en-US", scores: [("en-US", 0.113), ("de-DE", 0.984), ("ko-KR", 0.154)]) == "de-DE")
+        #expect(LanguageGuess.choose(current: "en-US", scores: [("en-US", 0.971), ("de-DE", 0.453), ("ko-KR", 0.275)]) == "en-US")
+        #expect(LanguageGuess.choose(current: "en-US", scores: [("en-US", 0.043), ("de-DE", 0.189), ("ko-KR", 0.853)]) == "ko-KR")
+    }
+    @Test func staysWithTheUsualOneWhenUnsure() {
+        #expect(LanguageGuess.choose(current: "en-US", scores: [("en-US", 0.70), ("en-GB", 0.75)]) == "en-US")
+        #expect(LanguageGuess.choose(current: "en-US", scores: [("en-US", 0.05), ("de-DE", 0.2)]) == "en-US") // music, noise
+        #expect(LanguageGuess.choose(current: "en-US", scores: []) == "en-US")
     }
 }
 

@@ -15,6 +15,8 @@ protocol Recognizer: Sendable {
     func feed(_ samples: [Float])
     /// Returns once every word spoken so far has been delivered; false if recognition broke off before that.
     func finish() async -> Bool
+    /// Stop at once; what hasn't been delivered isn't wanted any more.
+    func cancel() async
 }
 
 /// macOS's own on-device speech recognition for one track.
@@ -33,6 +35,7 @@ final class Transcriber: Recognizer, @unchecked Sendable {
     private let finishing = OSAllocatedUnfairLock(initialState: false)
     private var breakAfter = ProcessInfo.processInfo.environment["LNT_BREAK_AFTER"].flatMap(Double.init).map { Int($0 * 16000) }
     private static let didBreak = OSAllocatedUnfairLock(initialState: false)
+    private let isBroken = OSAllocatedUnfairLock(initialState: false)
 
     /// `onFailure` is called at most once, if recognition ends without having been asked to.
     init(locale: Locale, vocabulary: [String], onWords: @escaping OnWords, onPartial: @escaping OnPartial, onFailure: @escaping @Sendable () -> Void) async throws {
@@ -50,14 +53,14 @@ final class Transcriber: Recognizer, @unchecked Sendable {
             c.contextualStrings[.general] = vocabulary
             try? await analyzer.setContext(c)
         }
-        reader = Task { [finishing] in
+        reader = Task { [finishing, isBroken] in
             var ok = true
             do { try await results { if $1 { await onWords(Transcriber.words($0)) } else { onPartial(String($0.characters)) } } } catch {
                 log.error("results: \(error.localizedDescription, privacy: .public)")
                 ok = false
             }
             if !finishing.withLock({ $0 }) { onFailure(); return false }
-            return ok
+            return ok && !isBroken.withLock { $0 }
         }
         do { try await analyzer.start(inputSequence: input) } catch {
             finishing.withLock { $0 = true } // reported by throwing
@@ -71,6 +74,7 @@ final class Transcriber: Recognizer, @unchecked Sendable {
             breakAfter = n - x.count
             if n <= x.count, !Transcriber.didBreak.withLock({ let was = $0; $0 = true; return was }) {
                 breakAfter = nil
+                isBroken.withLock { $0 = true }
                 Task { [analyzer] in await analyzer.cancelAndFinishNow() }
             }
         }
@@ -105,6 +109,12 @@ final class Transcriber: Recognizer, @unchecked Sendable {
         }
         let read = await reader?.value ?? true
         return ok && read
+    }
+
+    func cancel() async {
+        finishing.withLock { $0 = true }
+        feedInput.finish()
+        await analyzer.cancelAndFinishNow()
     }
 
     // MARK: Choosing and installing the model
@@ -208,12 +218,14 @@ final class Transcriber: Recognizer, @unchecked Sendable {
     }
 
     /// Asks macOS to fetch the language's speech model. It's shared with the rest of the system and kept up to date by it.
-    static func install(_ locale: Locale, progress: @escaping @MainActor (Double) -> Void) async throws {
+    /// `keeping` are other languages the user wants, not to be given up for this one.
+    static func install(_ locale: Locale, keeping: [Locale] = [], progress: @escaping @MainActor (Double) -> Void) async throws {
         let m = await module(locale).0
         var request: AssetInstallationRequest?
         do { request = try await AssetInventory.assetInstallationRequest(supporting: [m]) } catch {
             // macOS lets an app hold only a few languages at a time: let go of the others and ask again.
-            for l in await AssetInventory.reservedLocales { await AssetInventory.release(reservedLocale: l) }
+            let keep = Set(keeping.map { $0.identifier(.bcp47) })
+            for l in await AssetInventory.reservedLocales where !keep.contains(l.identifier(.bcp47)) { await AssetInventory.release(reservedLocale: l) }
             request = try await AssetInventory.assetInstallationRequest(supporting: [m])
         }
         guard let request else { return }

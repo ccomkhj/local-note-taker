@@ -29,27 +29,41 @@ struct Avatar: View {
     }
 }
 
-struct LanguagePicker: View {
+/// Every language, the ones used on this Mac first.
+struct LanguageList<Row: View>: View {
     @ObservedObject var model: AppModel
-    @ObservedObject var settings: Settings
-    var compact = false
-
-    /// The languages you use on this Mac come first.
-    private var groups: (mine: [Locale], rest: [Locale]) {
-        let preferred = Locale.preferredLanguages.map { Locale(identifier: $0).language.languageCode?.identifier }
-        let mine = model.languages.filter { preferred.contains($0.language.languageCode?.identifier) || $0.identifier(.bcp47) == settings.language }
-        return (mine, model.languages.filter { l in !mine.contains(l) })
-    }
+    var chosen: [String]
+    @ViewBuilder var row: (_ id: String, _ name: String) -> Row
 
     var body: some View {
-        let g = groups
-        Picker("Language", selection: $settings.language) {
-            if !model.languages.contains(where: { $0.identifier(.bcp47) == settings.language }) {
-                Text(Transcriber.displayName(settings.locale)).tag(settings.language)
-            }
-            Section { ForEach(g.mine, id: \.identifier) { row($0) } }
-            Section { ForEach(g.rest, id: \.identifier) { row($0) } }
-        }
+        let preferred = Locale.preferredLanguages.map { Locale(identifier: $0).language.languageCode?.identifier }
+        let all = model.languages.map { (id: $0.identifier(.bcp47), code: $0.language.languageCode?.identifier) }
+        let top = chosen + all.filter { !chosen.contains($0.id) && preferred.contains($0.code) }.map(\.id)
+        ForEach(top, id: \.self) { row($0, Self.name($0)) }
+        Divider()
+        ForEach(all.map(\.id).filter { !top.contains($0) }, id: \.self) { row($0, Self.name($0)) }
     }
-    private func row(_ l: Locale) -> some View { Text(Transcriber.displayName(l)).tag(l.identifier(.bcp47)) }
+    static func name(_ id: String) -> String { Transcriber.displayName(Locale(identifier: id)) }
+}
+
+/// Choose the languages of your calls. With more than one, the app finds out which is being spoken.
+struct LanguagesMenu: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var settings: Settings
+    /// Every one costs a try at the start of a recording, and macOS allows an app only a few.
+    static let most = 4
+
+    var body: some View {
+        Menu {
+            LanguageList(model: model, chosen: settings.languages) { id, name in
+                let on = settings.languages.contains(id)
+                Toggle(name, isOn: .init(get: { on }, set: { $0 ? settings.languages.append(id) : settings.languages.removeAll { $0 == id } }))
+                    .disabled(on ? settings.languages.count == 1 : settings.languages.count >= Self.most)
+            }
+        } label: {
+            Text(settings.languages.count == 1 ? LanguageList<EmptyView>.name(settings.languages[0])
+                 : settings.languages.map { Locale.current.localizedString(forLanguageCode: Locale(identifier: $0).language.languageCode?.identifier ?? $0) ?? $0 }.joined(separator: ", "))
+        }
+        .accessibilityLabel("Languages")
+    }
 }

@@ -5,13 +5,17 @@ import os
 /// One track from audio to attributed words: keeps time, feeds the recognizer, and works out who is speaking.
 final class TrackPipe: @unchecked Sendable {
     struct Update: Sendable {
+        /// Goes up when the track starts over in another language.
+        var take: Int
+        /// From when on the words of earlier takes are replaced.
+        var takeStart: Double
         /// Belongs to the end of the previous update.
         var punctuation: String
         var words: [Word]
         var speakers: [Int]
         var voices: [SpeakerSeparator.Voice]
     }
-    let separator: SpeakerSeparator?
+    private let model: VoiceModel?
     private let origin: Double
     private let onUpdate: @Sendable (Update) async -> Void
     private let onPartial: @Sendable (String) -> Void
@@ -27,10 +31,14 @@ final class TrackPipe: @unchecked Sendable {
     private var language: (Locale, [String])?
     /// Counts recognizers, so that a late message from an old one can be told apart.
     private var generation = 0
+    /// Words from recognizers before this one are no longer wanted.
+    private var oldestValid = 0
+    private var take = 0, takeStart = 0.0
+    private var voices: SpeakerSeparator?
     private var isEnding = false
     private var lastWordEnd = 0.0
 
-    private let levelLock = OSAllocatedUnfairLock(initialState: (level: Float(0), heardAt: -1.0, isMuted: false))
+    private let levelLock = OSAllocatedUnfairLock(initialState: (level: Float(0), heardAt: -1.0, isMuted: false, loud: 0.0))
     /// While muted, the track goes on in silence.
     var isMuted: Bool {
         get { levelLock.withLock { $0.isMuted } }
@@ -41,12 +49,16 @@ final class TrackPipe: @unchecked Sendable {
     /// Host time of the last buffer that wasn't digital silence.
     var heardAt: Double { levelLock.withLock { $0.heardAt } }
 
+    /// How many seconds of real sound there have been.
+    var loudSeconds: Double { levelLock.withLock { $0.loud } }
+
     /// `origin` is the host time at which the recording began.
     init(name: String, origin: Double, model: VoiceModel?, onUpdate: @escaping @Sendable (Update) async -> Void, onPartial: @escaping @Sendable (String) -> Void) {
         self.origin = origin
         self.onUpdate = onUpdate
         self.onPartial = onPartial
-        separator = model.map { SpeakerSeparator(model: $0) }
+        self.model = model
+        voices = model.map { SpeakerSeparator(model: $0) }
         queue = DispatchQueue(label: "track.\(name)", qos: .userInitiated)
     }
 
@@ -64,10 +76,10 @@ final class TrackPipe: @unchecked Sendable {
             return (self.language, self.generation, self.timeline.seconds - Double(self.waiting.count) / Double(VoiceFeatures.sampleRate))
         }
         guard let language else { return }
-        let new = try await Transcriber.recognizer(language.0, vocabulary: language.1, onWords: { [weak self] in await self?.finished($0, offset: start) },
+        let new = try await Transcriber.recognizer(language.0, vocabulary: language.1, onWords: { [weak self] in await self?.finished($0, offset: start, from: id) },
                                                    onPartial: onPartial, onFailure: { [weak self] in self?.failed(id) })
         await onQueue {
-            guard id == self.generation else { return }
+            guard id == self.generation else { Task { await new.cancel() }; return }
             new.feed(self.waiting)
             self.waiting = []
             self.recognizer = new
@@ -101,6 +113,48 @@ final class TrackPipe: @unchecked Sendable {
         }
     }
 
+    /// Lets go of the recognizer for a while. Nothing is lost: the next one starts after the last finished word.
+    func pause() async {
+        let old = await onQueue { () -> (any Recognizer)? in
+            self.generation += 1
+            self.oldestValid = self.generation
+            defer { self.replayUnfinished() }
+            return self.recognizer
+        }
+        await old?.cancel()
+    }
+    func resume() async {
+        do { try await openRecognizer() } catch {
+            log.error("resume: \(error.localizedDescription, privacy: .public)")
+            await onQueue { self.reopen(after: 1) }
+        }
+    }
+
+    /// Starts over in another language with all the audio still in memory. Returns the number of the new take and the
+    /// time from which on earlier words are replaced.
+    func startOver(_ locale: Locale, vocabulary: [String]) async -> (take: Int, from: Double) {
+        await pause()
+        let r = await onQueue { () -> (Int, Double) in
+            let all = self.history.slice(from: 0, to: self.timeline.seconds + 1)
+            self.waiting = all.audio
+            self.lastWordEnd = all.start
+            self.history.pendingFrom = all.start
+            self.voices = self.model.map { SpeakerSeparator(model: $0) }
+            self.language = (locale, vocabulary)
+            self.take += 1
+            self.takeStart = all.start
+            return (self.take, all.start)
+        }
+        await resume()
+        return r
+    }
+
+    /// The latest stretch of sound, for finding out what language it is.
+    func recentAudio(_ seconds: Double) async -> [Float] {
+        await onQueue { self.history.slice(from: self.timeline.seconds - seconds, to: self.timeline.seconds + 1).audio }
+    }
+    var separator: SpeakerSeparator? { queue.sync { voices } }
+
     /// Gets the last words out of the recognizer. If that fails, the unfinished audio is waiting for the next one.
     private func endRecognizer() async {
         let old = await onQueue { () -> (any Recognizer)? in
@@ -124,6 +178,7 @@ final class TrackPipe: @unchecked Sendable {
             levelLock.withLock {
                 $0.level = max(l, $0.level * 0.85)
                 if sound { $0.heardAt = hostTime }
+                if peak > 0.01 { $0.loud += Double(x.count) / Double(VoiceFeatures.sampleRate) }
             }
         }
     }
@@ -133,20 +188,21 @@ final class TrackPipe: @unchecked Sendable {
         if let recognizer { recognizer.feed(x) } else { waiting += x }
     }
 
-    private func finished(_ raw: [Word], offset: Double) async {
+    private func finished(_ raw: [Word], offset: Double, from id: Int) async {
         let (punctuation, phrase) = Word.attachPunctuation(raw)
-        guard !phrase.isEmpty else {
-            if !punctuation.isEmpty { await onUpdate(Update(punctuation: punctuation, words: [], speakers: [], voices: separator?.liveVoices ?? [])) }
-            return
-        }
         let words = phrase.map { Word($0.text, $0.start + offset, $0.end + offset) }
-        let slice = await onQueue {
-            self.lastWordEnd = max(self.lastWordEnd, words[words.count - 1].end)
+        guard !words.isEmpty || !punctuation.isEmpty else { return }
+        let state = await onQueue { () -> (slice: (audio: [Float], start: Double), voices: SpeakerSeparator?, take: (Int, Double))? in
+            guard id >= self.oldestValid else { return nil }
+            guard let a = words.first, let b = words.last else { return (([], 0), self.voices, (self.take, self.takeStart)) }
+            self.lastWordEnd = max(self.lastWordEnd, b.end)
             self.history.pendingFrom = self.lastWordEnd - 1
-            return self.history.slice(from: words[0].start - 1, to: words[words.count - 1].end + 1)
+            return (self.history.slice(from: a.start - 1, to: b.end + 1), self.voices, (self.take, self.takeStart))
         }
-        let speakers = separator?.add(words: words, audio: slice.audio, audioStart: slice.start) ?? [Int](repeating: 0, count: words.count)
-        await onUpdate(Update(punctuation: punctuation, words: words, speakers: speakers, voices: separator?.liveVoices ?? []))
+        guard let state else { return }
+        let speakers = words.isEmpty ? [] : state.voices?.add(words: words, audio: state.slice.audio, audioStart: state.slice.start)
+            ?? [Int](repeating: 0, count: words.count)
+        await onUpdate(Update(take: state.take.0, takeStart: state.take.1, punctuation: punctuation, words: words, speakers: speakers, voices: state.voices?.liveVoices ?? []))
     }
 
     func finish() async {

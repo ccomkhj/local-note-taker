@@ -15,6 +15,8 @@ final class Recorder: ObservableObject {
     let meters = Meters()
     /// Something the user should know while recording, such as a missing permission.
     @Published private(set) var notice: Notice?
+    /// The language of this recording.
+    @Published private(set) var language = ""
     /// Leaves you out of the notes. Muting yourself in the call app can't be seen from here.
     @Published var isMuted = false { didSet { pipes[.mic]?.isMuted = isMuted } }
     /// Seconds until the recording stops because the call is over; nil when it isn't.
@@ -44,6 +46,9 @@ final class Recorder: ObservableObject {
     private var ticker: Task<Void, Never>?
     private var activity: NSObjectProtocol?
     private var dirty = false
+    private var takes: [Track: Int] = [:]
+    private var guessing: Task<Void, Never>?
+    private var files: [Task<Void, Never>] = []
     private var stopRequested = false
 
     // Noticing the end of a call.
@@ -94,8 +99,10 @@ final class Recorder: ObservableObject {
         stoppingIn = nil
         lastSystemWord = 0
         playingSilentlySince = nil
+        takes = [:]
+        language = settings.languages[0]
         origin = HostClock.now
-        var t = Transcript(title: "", startedAt: Date(), locale: settings.language)
+        var t = Transcript(title: "", startedAt: Date(), locale: language)
         t.refreshTitle()
         transcript = t
         activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Taking notes")
@@ -108,7 +115,10 @@ final class Recorder: ObservableObject {
             })
         }
         if let fileSources {
-            for (track, url) in fileSources { try? FilePlayer.play(url, into: pipes[track]!, origin: origin) }
+            files = fileSources.map { track, url in
+                let pipe = pipes[track]!, origin = origin
+                return Task.detached { try? await FilePlayer.play(url, into: pipe, origin: origin) }
+            }
         } else {
             await openCaptures()
             if let app = await Task.detached(operation: { CallApps.current() }).value {
@@ -120,15 +130,8 @@ final class Recorder: ObservableObject {
         startTicker()
 
         do {
-            let locale = settings.locale
-            if await !Transcriber.isInstalled(locale) {
-                notice = .downloading(0)
-                try await Transcriber.install(locale) { [weak self] p in
-                    if case .downloading = self?.notice { self?.notice = .downloading(p) }
-                }
-                if case .downloading = notice { notice = nil }
-            }
-            try await setLanguage(locale)
+            try await install(language)
+            try await setLanguage(Locale(identifier: language))
             state = .recording
         } catch {
             log.error("start: \(error.localizedDescription, privacy: .public)")
@@ -141,6 +144,20 @@ final class Recorder: ObservableObject {
             return
         }
         if stopRequested { await stop() }
+    }
+
+    /// For recordings from files: returns when all of it has been fed in.
+    func waitForFiles() async { for f in files { await f.value } }
+
+    /// Makes sure macOS has the speech model, telling the user if that takes a moment.
+    private func install(_ language: String) async throws {
+        let l = Locale(identifier: language)
+        if await Transcriber.isInstalled(l) { return }
+        notice = .downloading(0)
+        defer { if case .downloading = notice { notice = nil } }
+        try await Transcriber.install(l, keeping: settings.languages.map(Locale.init(identifier:))) { [weak self] p in
+            if case .downloading = self?.notice { self?.notice = .downloading(p) }
+        }
     }
 
     private func openCaptures() async {
@@ -160,33 +177,81 @@ final class Recorder: ObservableObject {
         captures = []
     }
 
+    private var vocabulary: [String] { settings.words + voices().people.filter { !$0.isMe }.map(\.name) }
+
     private func setLanguage(_ l: Locale) async throws {
-        let people = voices().people.filter { !$0.isMe }.map(\.name)
-        let words = settings.words + people
+        let words = vocabulary
         async let a: Void = pipes[.mic]!.setLanguage(l, vocabulary: words)
         async let b: Void = pipes[.system]!.setLanguage(l, vocabulary: words)
         _ = try await (a, b)
     }
 
-    /// Switch language without stopping.
-    func changeLanguage() async {
-        guard state == .recording else { return }
+    /// Switch language from here on, chosen by the user.
+    func use(language l: String) async {
+        guard state == .recording, l != language else { return }
+        guessing?.cancel()
+        await guessing?.value
+        guessing = Task {} // no more guessing in this recording
         do {
-            let l = settings.locale
-            if await !Transcriber.isInstalled(l) {
-                notice = .downloading(0)
-                try await Transcriber.install(l) { [weak self] in self?.notice = .downloading($0) }
-                notice = nil
-            }
+            try await install(l)
             guard state == .recording else { return }
-            try await setLanguage(l)
-            transcript?.locale = settings.language
+            try await setLanguage(Locale(identifier: l))
+            language = l
+            transcript?.locale = l
         } catch { notice = .failed("Couldn't switch language. \(error.localizedDescription)") }
+    }
+
+    /// If the user speaks several languages, find out which one this is and do the beginning over if it isn't the usual one.
+    private func guessLanguage(minimum: Double) {
+        guard guessing == nil, settings.languages.count > 1, let pipe = pipes.values.max(by: { $0.loudSeconds < $1.loudSeconds }),
+              pipe.loudSeconds >= minimum else { return }
+        guessing = Task { [weak self] in await self?.findLanguage(pipe) }
+    }
+
+    private func findLanguage(_ pipe: TrackPipe) async {
+        let audio = await pipe.recentAudio(20)
+        var scores: [(language: String, confidence: Double)] = [], paused = false
+        for l in settings.languages {
+            let locale = Locale(identifier: l)
+            guard await Transcriber.isInstalled(locale) else { continue }
+            var c = try? await Transcriber.confidence(audio, locale).0
+            if c == nil, !paused {
+                // macOS limits how many recognizers may run at once.
+                paused = true
+                for p in pipes.values { await p.pause() }
+                c = try? await Transcriber.confidence(audio, locale).0
+            }
+            if let c { scores.append((l, c)) }
+            if Task.isCancelled { break }
+        }
+        let best = Task.isCancelled ? language : LanguageGuess.choose(current: language, scores: scores)
+        log.info("language: \(scores.map { "\($0.language) \($0.confidence)" }.joined(separator: ", "), privacy: .public) -> \(best, privacy: .public)")
+        guard best != language else {
+            if paused { for p in pipes.values { await p.resume() } }
+            return
+        }
+        language = best
+        transcript?.locale = best
+        for (track, p) in pipes {
+            let (take, from) = await p.startOver(Locale(identifier: best), vocabulary: vocabulary)
+            replaceWords(track, take: take, from: from)
+            partial[track] = nil
+        }
+    }
+
+    /// A new take of a track makes the words of the old one void.
+    private func replaceWords(_ track: Track, take: Int, from: Double) {
+        guard take > takes[track, default: 0] else { return }
+        takes[track] = take
+        if track == .mic { micWords.removeAll { $0.word.start >= from }; micVoices = [] }
+        if track == .system { systemWords.removeAll { $0.word.start >= from }; systemVoices = [] }
     }
 
     // MARK: While recording
 
     private func heard(_ track: Track, _ u: TrackPipe.Update) {
+        guard u.take >= takes[track, default: 0] else { return } // still in the wrong language
+        replaceWords(track, take: u.take, from: u.takeStart) // the new take can be faster than the news about it
         lastUpdate = HostClock.now
         partial[track] = nil
         switch track {
@@ -218,6 +283,7 @@ final class Recorder: ObservableObject {
                 if Int(e) != Int(elapsed) { elapsed = e }
                 let l = pipes.mapValues { (($0.level * 12).rounded() / 12) }
                 if l != meters.levels { meters.levels = l }
+                if n % 10 == 0, state == .recording { guessLanguage(minimum: LanguageGuess.enough) }
                 if n % 20 == 0 { await checkCall() }
                 if n % 100 == 0, dirty, let t = transcript { dirty = false; try? store.save(t) } // survives a crash
             }
@@ -276,7 +342,10 @@ final class Recorder: ObservableObject {
         ticker?.cancel()
         var duration = HostClock.now - origin
         await closeCaptures()
+        guessLanguage(minimum: 1.5) // a short recording may end before there was enough to go by
+        await guessing?.value
         await finishRecognition()
+        guessing = nil
 
         guard var t = transcript else { return }
         duration = max(duration, micWords.last?.word.end ?? 0, systemWords.last?.word.end ?? 0)
@@ -297,6 +366,7 @@ final class Recorder: ObservableObject {
         }.value
         t = done
         pipes = [:]
+        files = []
         partial = [:]
         meters.levels = [:]
         endActivity()

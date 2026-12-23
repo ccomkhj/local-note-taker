@@ -44,6 +44,12 @@ jobs:
         run: |
           "build/Local Note Taker.app/Contents/MacOS/LocalNoteTaker" --screenshots "$PWD/build/screenshots"
           ls build/screenshots
+      - name: Install it like a user would
+        if: ${{ !cancelled() && matrix.os != 'macos-26-intel' }}
+        run: |
+          ./install.sh && sleep 5 && pgrep -fl "/Applications/Local Note Taker.app"
+          ./install.sh && sleep 5 && pgrep -fl "/Applications/Local Note Taker.app"
+          screencapture -x build/screenshots/first-run.png
       - name: Package
         run: ditto -c -k --keepParent "build/Local Note Taker.app" build/LocalNoteTaker.zip
       - uses: actions/upload-artifact@v4

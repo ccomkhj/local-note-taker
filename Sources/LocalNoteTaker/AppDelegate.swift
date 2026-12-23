@@ -128,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         NSApp.setActivationPolicy(.regular) // so the window gets a Dock icon and ⌘Tab
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async { w.makeFirstResponder(nil) } // don't start out editing the first text field
     }
 
     func windowWillClose(_ n: Notification) {

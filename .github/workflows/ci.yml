@@ -31,6 +31,9 @@ jobs:
         run: scripts/build-app.sh
       - name: Capture sound for real
         run: scripts/ci-capture-test.sh
+      - name: Use the app
+        if: always()
+        run: scripts/ci-e2e.sh
       - name: Draw the windows
         if: always()
         run: |

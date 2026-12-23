@@ -111,6 +111,40 @@ enum DevTools {
     }
 }
 
+/// Stands in for speech recognition where Apple's models don't run (Intel, virtual machines), so that everything around
+/// it can be tested: `--scripted-speech`. "Recognizes" the next line of a script for every two seconds of sound.
+final class ScriptedRecognizer: Recognizer, @unchecked Sendable {
+    static let isOn = CommandLine.arguments.contains("--scripted-speech")
+    private static let script = ["This is a test.", "Every line stands for two seconds of sound.", "Nothing here was really recognized.", "The timing is real, though."]
+    private let queue = DispatchQueue(label: "scripted")
+    private let onWords: OnWords, onPartial: OnPartial
+    private var fed = 0, start = 0, loud = 0, line = 0
+    private var last: Task<Void, Never>?
+
+    init(onWords: @escaping OnWords, onPartial: @escaping OnPartial) {
+        self.onWords = onWords
+        self.onPartial = onPartial
+    }
+    func feed(_ x: [Float]) {
+        queue.async { [self] in
+            fed += x.count
+            if x.contains(where: { abs($0) > 0.003 }) { if loud == 0 { start = fed - x.count }; loud += x.count }
+            if loud >= 32000 { emit() } else if loud > 8000 { onPartial(String(Self.script[line % 4].prefix(loud / 1200))) }
+        }
+    }
+    private func emit() {
+        guard loud > 0 else { return }
+        let w = Word.split(" " + Self.script[line % 4], Double(start) / 16000, Double(fed) / 16000), before = last, deliver = onWords
+        last = Task { await before?.value; await deliver(w) }
+        line += 1
+        loud = 0
+    }
+    func finish() async {
+        let t = await withCheckedContinuation { c in queue.async { [self] in emit(); c.resume(returning: last) } }
+        await t?.value
+    }
+}
+
 enum Samples {
     static func notes() -> [Transcript] {
         let day = 86400.0

@@ -18,7 +18,7 @@ final class TrackPipe: @unchecked Sendable {
     // Confined to `queue`.
     private var timeline = Timeline()
     private var history = AudioHistory(seconds: 90)
-    private var transcriber: Transcriber?
+    private var recognizer: (any Recognizer)?
     private var offset = 0.0
     /// Audio that arrived before the recognizer was ready, so the first words aren't lost.
     private var waiting: [Float] = []
@@ -40,18 +40,18 @@ final class TrackPipe: @unchecked Sendable {
 
     /// Sets or replaces the recognizer; a new language picks up where the old one left off.
     func setLanguage(_ locale: Locale, vocabulary: [String]) async throws {
-        let old = await onQueue { () -> Transcriber? in
-            defer { self.transcriber = nil }
-            return self.transcriber
+        let old = await onQueue { () -> (any Recognizer)? in
+            defer { self.recognizer = nil }
+            return self.recognizer
         }
         await old?.finish()
         let start = await onQueue { self.timeline.seconds - Double(self.waiting.count) / Double(VoiceFeatures.sampleRate) }
-        let new = try await Transcriber(locale: locale, vocabulary: vocabulary, onWords: { [weak self] in await self?.finished($0, offset: start) },
+        let new = try await Transcriber.recognizer(locale, vocabulary: vocabulary, onWords: { [weak self] in await self?.finished($0, offset: start) },
                                         onPartial: onPartial)
         await onQueue {
             new.feed(self.waiting)
             self.waiting = []
-            self.transcriber = new
+            self.recognizer = new
         }
     }
 
@@ -73,7 +73,7 @@ final class TrackPipe: @unchecked Sendable {
 
     private func push(_ x: [Float]) {
         history.append(x)
-        if let transcriber { transcriber.feed(x) } else { waiting += x }
+        if let recognizer { recognizer.feed(x) } else { waiting += x }
     }
 
     private func finished(_ raw: [Word], offset: Double) async {
@@ -85,9 +85,9 @@ final class TrackPipe: @unchecked Sendable {
     }
 
     func finish() async {
-        let t = await onQueue { () -> Transcriber? in
-            defer { self.transcriber = nil }
-            return self.transcriber
+        let t = await onQueue { () -> (any Recognizer)? in
+            defer { self.recognizer = nil }
+            return self.recognizer
         }
         await t?.finish()
     }

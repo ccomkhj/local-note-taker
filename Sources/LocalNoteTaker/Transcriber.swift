@@ -3,16 +3,24 @@ import CoreMedia
 import NotesCore
 import Speech
 
+/// Finished words, in seconds of the audio fed to the recognizer.
+typealias OnWords = @Sendable ([Word]) async -> Void
+/// What it currently thinks is being said; replaced by the next call or by finished words.
+typealias OnPartial = @Sendable (String) -> Void
+
+/// What a track needs from speech recognition. The app uses `Transcriber`; tests on machines without Apple's speech
+/// models use `ScriptedRecognizer`.
+protocol Recognizer: Sendable {
+    func feed(_ samples: [Float])
+    /// Returns once every word spoken so far has been delivered.
+    func finish() async
+}
+
 /// macOS's own on-device speech recognition for one track.
 ///
 /// `SpeechTranscriber` is the model built for long conversations and distant voices. For languages it doesn't
 /// cover, the dictation model stands in. Both run entirely on this Mac.
-final class Transcriber: @unchecked Sendable {
-    /// Finished words, in seconds of the audio fed to this transcriber.
-    typealias OnWords = @Sendable ([Word]) async -> Void
-    /// What it currently thinks is being said; replaced by the next call or by finished words.
-    typealias OnPartial = @Sendable (String) -> Void
-
+final class Transcriber: Recognizer, @unchecked Sendable {
     private let modules: [any SpeechModule]
     private let results: @Sendable (@escaping OnWords, @escaping OnPartial) async throws -> Void
     private let analyzer: SpeechAnalyzer
@@ -64,7 +72,6 @@ final class Transcriber: @unchecked Sendable {
         if o.frameLength > 0 { feedInput.yield(AnalyzerInput(buffer: o)) }
     }
 
-    /// Returns once every word spoken so far has been delivered.
     func finish() async {
         feedInput.finish()
         do { try await analyzer.finalizeAndFinishThroughEndOfInput() } catch {
@@ -75,6 +82,11 @@ final class Transcriber: @unchecked Sendable {
     }
 
     // MARK: Choosing and installing the model
+
+    static func recognizer(_ locale: Locale, vocabulary: [String], onWords: @escaping OnWords, onPartial: @escaping OnPartial) async throws -> any Recognizer {
+        if ScriptedRecognizer.isOn { return ScriptedRecognizer(onWords: onWords, onPartial: onPartial) }
+        return try await Transcriber(locale: locale, vocabulary: vocabulary, onWords: onWords, onPartial: onPartial)
+    }
 
     private typealias Results = @Sendable (@escaping OnWords, @escaping OnPartial) async throws -> Void
 
@@ -124,7 +136,8 @@ final class Transcriber: @unchecked Sendable {
     }
 
     static func isInstalled(_ locale: Locale) async -> Bool {
-        await AssetInventory.status(forModules: [module(locale).0]) == .installed
+        if ScriptedRecognizer.isOn { return true }
+        return await AssetInventory.status(forModules: [module(locale).0]) == .installed
     }
 
     /// Asks macOS to fetch the language's speech model. It's shared with the rest of the system and kept up to date by it.

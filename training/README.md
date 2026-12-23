@@ -14,3 +14,5 @@ python export.py voice.pt ../Resources/VoiceModel.bin
 ```
 
 About 35 GB of disk and four hours on a 4-core CPU, no graphics card needed.
+
+A new model makes different fingerprints: voices remembered with the old one no longer match. After replacing it, delete `~/Library/Application Support/Local Note Taker/voices.json`, and update the test's reference values with `python reference.py voice.pt`.

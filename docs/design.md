@@ -48,4 +48,4 @@ This works on text, not sound. Apple's own echo cancellation was left out on pur
 | `~/Library/Application Support/Local Note Taker/Transcripts` | the same notes with speakers and times, for the app |
 | `~/Library/Application Support/Local Note Taker/voices.json` | fingerprints of the voices you named, and your own |
 
-Audio is held in memory for at most a minute and a half and never written to disk. The app makes no network connections of its own; macOS downloads the speech models.
+Audio is held in memory for a minute and a half, longer only while a language is still being downloaded, and never written to disk. The app makes no network connections of its own; macOS downloads the speech models.

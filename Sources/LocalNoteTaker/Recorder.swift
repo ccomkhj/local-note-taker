@@ -15,6 +15,8 @@ final class Recorder: ObservableObject {
     let meters = Meters()
     /// Something the user should know while recording, such as a missing permission.
     @Published private(set) var notice: Notice?
+    /// Leaves you out of the notes. Muting yourself in the call app can't be seen from here.
+    @Published var isMuted = false { didSet { pipes[.mic]?.isMuted = isMuted } }
     /// Seconds until the recording stops because the call is over; nil when it isn't.
     @Published private(set) var stoppingIn: Int?
 
@@ -88,6 +90,7 @@ final class Recorder: ObservableObject {
         sawCall = false
         callGoneSince = nil
         keepGoing = false
+        isMuted = false
         stoppingIn = nil
         lastSystemWord = 0
         playingSilentlySince = nil

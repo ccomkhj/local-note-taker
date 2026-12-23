@@ -24,8 +24,18 @@ final class TrackPipe: @unchecked Sendable {
     private var offset = 0.0
     /// Audio that arrived before the recognizer was ready, so the first words aren't lost.
     private var waiting: [Float] = []
+    private var language: (Locale, [String])?
+    /// Counts recognizers, so that a late message from an old one can be told apart.
+    private var generation = 0
+    private var isEnding = false
+    private var lastWordEnd = 0.0
 
-    private let levelLock = OSAllocatedUnfairLock(initialState: (level: Float(0), heardAt: -1.0))
+    private let levelLock = OSAllocatedUnfairLock(initialState: (level: Float(0), heardAt: -1.0, isMuted: false))
+    /// While muted, the track goes on in silence.
+    var isMuted: Bool {
+        get { levelLock.withLock { $0.isMuted } }
+        set { levelLock.withLock { $0.isMuted = newValue } }
+    }
     /// Recent loudness, 0…1, for the meter.
     var level: Float { levelLock.withLock { $0.level } }
     /// Host time of the last buffer that wasn't digital silence.
@@ -42,22 +52,67 @@ final class TrackPipe: @unchecked Sendable {
 
     /// Sets or replaces the recognizer; a new language picks up where the old one left off.
     func setLanguage(_ locale: Locale, vocabulary: [String]) async throws {
-        let old = await onQueue { () -> (any Recognizer)? in
-            defer { self.recognizer = nil }
-            return self.recognizer
+        await endRecognizer()
+        await onQueue { self.language = (locale, vocabulary) }
+        try await openRecognizer()
+    }
+
+    /// Starts recognizing with whatever audio is waiting.
+    private func openRecognizer() async throws {
+        let (language, id, start) = await onQueue { () -> ((Locale, [String])?, Int, Double) in
+            self.generation += 1
+            return (self.language, self.generation, self.timeline.seconds - Double(self.waiting.count) / Double(VoiceFeatures.sampleRate))
         }
-        await old?.finish()
-        let start = await onQueue { self.timeline.seconds - Double(self.waiting.count) / Double(VoiceFeatures.sampleRate) }
-        let new = try await Transcriber.recognizer(locale, vocabulary: vocabulary, onWords: { [weak self] in await self?.finished($0, offset: start) },
-                                        onPartial: onPartial)
+        guard let language else { return }
+        let new = try await Transcriber.recognizer(language.0, vocabulary: language.1, onWords: { [weak self] in await self?.finished($0, offset: start) },
+                                                   onPartial: onPartial, onFailure: { [weak self] in self?.failed(id) })
         await onQueue {
+            guard id == self.generation else { return }
             new.feed(self.waiting)
             self.waiting = []
             self.recognizer = new
         }
     }
 
+    /// Recognition broke off in the middle. Everything after the last finished word is still in memory: start over from there.
+    private func failed(_ id: Int) {
+        log.error("recognizer failed, starting a new one")
+        queue.async { [self] in
+            guard id == generation else { return }
+            generation += 1
+            replayUnfinished()
+            reopen(after: 0.2)
+        }
+    }
+    private func replayUnfinished() {
+        recognizer = nil
+        waiting = history.slice(from: lastWordEnd, to: timeline.seconds + 1).audio
+    }
+    /// Keeps trying: it may only be short of resources for a while.
+    private func reopen(after delay: Double) {
+        let id = generation
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, await onQueue({ self.generation == id && !self.isEnding }) else { return }
+            do { try await openRecognizer() } catch {
+                log.error("reopen recognizer: \(error.localizedDescription, privacy: .public)")
+                await onQueue { self.reopen(after: min(delay * 2, 10)) }
+            }
+        }
+    }
+
+    /// Gets the last words out of the recognizer. If that fails, the unfinished audio is waiting for the next one.
+    private func endRecognizer() async {
+        let old = await onQueue { () -> (any Recognizer)? in
+            self.generation += 1
+            defer { self.recognizer = nil }
+            return self.recognizer
+        }
+        if let old, await !old.finish() { await onQueue { self.replayUnfinished() } }
+    }
+
     func receive(_ x: [Float], hostTime: Double) {
+        let x = isMuted ? [Float](repeating: 0, count: x.count) : x
         queue.async { [self] in
             let fill = min(timeline.silenceBefore(bufferAt: hostTime - origin, count: x.count), 3600 * VoiceFeatures.sampleRate)
             if fill > 0 { push([Float](repeating: 0, count: fill)) }
@@ -86,7 +141,8 @@ final class TrackPipe: @unchecked Sendable {
         }
         let words = phrase.map { Word($0.text, $0.start + offset, $0.end + offset) }
         let slice = await onQueue {
-            self.history.pendingFrom = words[words.count - 1].end - 1
+            self.lastWordEnd = max(self.lastWordEnd, words[words.count - 1].end)
+            self.history.pendingFrom = self.lastWordEnd - 1
             return self.history.slice(from: words[0].start - 1, to: words[words.count - 1].end + 1)
         }
         let speakers = separator?.add(words: words, audio: slice.audio, audioStart: slice.start) ?? [Int](repeating: 0, count: words.count)
@@ -94,11 +150,15 @@ final class TrackPipe: @unchecked Sendable {
     }
 
     func finish() async {
-        let t = await onQueue { () -> (any Recognizer)? in
-            defer { self.recognizer = nil }
-            return self.recognizer
+        await onQueue { self.isEnding = true }
+        await endRecognizer()
+        // Anything left over comes from a recognizer that failed or never got to start.
+        for attempt in 0..<8 {
+            guard await onQueue({ self.waiting.contains { abs($0) > 0.001 } }) else { return }
+            if attempt > 0 { try? await Task.sleep(for: .seconds(1)) }
+            do { try await openRecognizer() } catch { continue }
+            await endRecognizer()
         }
-        await t?.finish()
     }
 
     private func onQueue<T>(_ body: @escaping () -> T) async -> T {

@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import CoreAudio
 import NotesCore
 import SwiftUI
@@ -6,15 +7,17 @@ import SwiftUI
 /// Command-line helpers for testing the app without clicking through it:
 ///
 ///     LocalNoteTaker --transcribe mic.wav others.wav [language]   print the finished note ("-" for no file)
+///     LocalNoteTaker --which-language file.wav en-US de-DE …      how sure each language's recognizer is
 ///     LocalNoteTaker --capture-test [seconds]                     check that both tracks deliver audio
 ///     LocalNoteTaker --screenshots folder                         draw the app's windows with sample notes
 @MainActor
 enum DevTools {
-    nonisolated static func handles(_ s: String) -> Bool { ["--transcribe", "--capture-test", "--screenshots"].contains(s) }
+    nonisolated static func handles(_ s: String) -> Bool { ["--transcribe", "--which-language", "--capture-test", "--screenshots"].contains(s) }
 
     static func run(_ a: [String]) async -> Int32 {
         switch a[0] {
         case "--transcribe": await transcribe(a)
+        case "--which-language": await whichLanguage(a)
         case "--capture-test": await captureTest(a.count > 1 ? Double(a[1]) ?? 5 : 5)
         default: await screenshots(URL(fileURLWithPath: a.count > 1 ? a[1] : "."))
         }
@@ -44,6 +47,21 @@ enum DevTools {
         await m.recorder.stop()
         guard let t = m.notes.first else { print("nothing recognized"); return 2 }
         print(t.markdown())
+        return 0
+    }
+
+    private static func whichLanguage(_ a: [String]) async -> Int32 {
+        guard a.count > 2, let f = try? AVAudioFile(forReading: URL(fileURLWithPath: a[1])), let r = Resampler(from: f.processingFormat.sampleRate),
+              let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length)), (try? f.read(into: b)) != nil else { return 1 }
+        let x = r.convert(Array(UnsafeBufferPointer(start: b.floatChannelData![0], count: Int(b.frameLength))))
+        for id in a.dropFirst(2) {
+            let l = Locale(identifier: id)
+            do {
+                if await !Transcriber.isInstalled(l) { try await Transcriber.install(l) { _ in } }
+                let t = HostClock.now, (c, text) = try await Transcriber.confidence(x, l)
+                print(String(format: "  %@ %.3f (%.1f s)", id, c, HostClock.now - t), text.prefix(110))
+            } catch { print("  \(id) failed: \(error)") }
+        }
         return 0
     }
 
@@ -140,9 +158,10 @@ final class ScriptedRecognizer: Recognizer, @unchecked Sendable {
         line += 1
         loud = 0
     }
-    func finish() async {
+    func finish() async -> Bool {
         let t = await withCheckedContinuation { c in queue.async { [self] in emit(); c.resume(returning: last) } }
         await t?.value
+        return true
     }
 }
 

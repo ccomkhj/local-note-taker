@@ -26,7 +26,7 @@ struct LivePanel: View {
             Text(Transcript.clock(recorder.elapsed))
                 .font(.system(size: 13, weight: .semibold, design: .rounded)).monospacedDigit()
                 .accessibilityLabel("Recording time")
-            MeterPair(meters: recorder.meters)
+            MeterPair(recorder: recorder, meters: recorder.meters)
             Spacer(minLength: 4)
             Menu {
                 LanguagePicker(model: model, settings: settings).pickerStyle(.inline).labelsHidden()
@@ -114,9 +114,17 @@ private struct StatusDot: View {
 }
 
 private struct MeterPair: View {
+    @ObservedObject var recorder: Recorder
     @ObservedObject var meters: Recorder.Meters
     var body: some View {
-        Meter(label: "You", level: meters.levels[.mic] ?? 0, color: .accentColor)
+        Button { recorder.isMuted.toggle() } label: {
+            if recorder.isMuted {
+                HStack(spacing: 4) { Text("You"); Image(systemName: "mic.slash.fill").foregroundStyle(.red) }.font(.system(size: 10)).foregroundStyle(.secondary)
+            } else { Meter(label: "You", level: meters.levels[.mic] ?? 0, color: .accentColor) }
+        }
+        .buttonStyle(.plain)
+        .help(recorder.isMuted ? "You're left out of the notes. Click to be heard again." : "Click to leave yourself out of the notes for a while. Muting in the call app doesn't.")
+        .accessibilityLabel(recorder.isMuted ? "You: left out of the notes" : "You: \((meters.levels[.mic] ?? 0) > 0.3 ? "heard" : "quiet")")
         Meter(label: "Others", level: meters.levels[.system] ?? 0, color: .orange)
     }
 }

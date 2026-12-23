@@ -1,6 +1,7 @@
 """Train the voice fingerprint network.
 
-    python train.py data=t100,t360,t500 mins=130 out=voice.pt
+    python train.py data=libri mins=130 out=read.pt
+    python train.py data=libri,voxpopuli,ami mins=100 lr=1.5e-3 init=read.pt out=voice.pt
 
 It learns to tell the training speakers apart from 1.3–2.5 seconds of speech (additive angular margin plus a contrastive
 loss between two clips of the same person). Clips get room echo, noise, telephone-like filtering, clipping and different
@@ -22,6 +23,9 @@ minutes, out = float(config["mins"]), config["out"]
 BATCH = 128  # two clips each of 64 speakers
 data = Pack(config["data"].split(","))
 SPEAKERS = len(data.speakers)
+# How many of a batch's speakers come from each corpus: spontaneous speech counts for more than its amount.
+SHARE = {"libri": 26, "voxpopuli": 26, "ami": 12} if len(config["data"].split(",")) > 1 else {"libri": BATCH // 2}
+groups = {c: [i for i, s in enumerate(data.speakers) if s.startswith(c)] for c in SHARE}
 
 random.seed(1)
 rooms = glob.glob("data/RIRS_NOISES/simulated_rirs/*room/Room0[0-4]*/*.wav") + glob.glob("data/RIRS_NOISES/real_rirs_isotropic_noises/*rir*.wav")
@@ -79,7 +83,7 @@ class Batches(torch.utils.data.IterableDataset):
         while True:
             n = int(random.uniform(1.3, 2.5) * RATE)
             x, y = np.zeros((BATCH, n), np.float32), np.zeros(BATCH, np.int64)
-            chosen = random.sample(range(SPEAKERS), BATCH // 2)
+            chosen = [k for c, n in SHARE.items() for k in random.sample(groups[c], n)]
             for b in range(BATCH):
                 k = chosen[b // 2]
                 _, audio, start, length = data.utterances[random.choice(data.by_speaker[k])]
@@ -117,6 +121,8 @@ if __name__ == "__main__":
     print(SPEAKERS, "speakers,", len(data.utterances), "utterances,", len(rooms), "rooms,", len(noises), "noises", flush=True)
     torch.set_num_threads(int(config.get("threads", "3")))
     net = Net()
+    if "init" in config:
+        net.load_state_dict(torch.load(config["init"])["net"])
     centers = nn.Parameter(torch.empty(SPEAKERS, 192))
     nn.init.xavier_normal_(centers)
     scale = nn.Parameter(torch.tensor(15.))
@@ -137,7 +143,7 @@ if __name__ == "__main__":
             e = net(m)
         e = F.normalize(e.float())
         cos = e @ F.normalize(centers).T
-        margin = .2 * min(1, max(0, done - .15) / .35)
+        margin = .2 * min(1, max(0, done - (.05 if "init" in config else .15)) / (.15 if "init" in config else .35))
         target = cos.gather(1, y[:, None]).clamp(-1 + 1e-6, 1 - 1e-6)
         shifted = target * math.cos(margin) - (1 - target * target).sqrt() * math.sin(margin)
         loss = F.cross_entropy(cos.scatter(1, y[:, None], shifted) * 30, y)

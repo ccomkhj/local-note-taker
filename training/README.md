@@ -6,16 +6,11 @@ What the model does, what it was trained on and how good it is: [docs/voice-mode
 ```bash
 pip install torch numpy scipy soundfile pyarrow
 mkdir -p pack data && (cd data && curl -LO https://www.openslr.org/resources/28/rirs_noises.zip && unzip -q rirs_noises.zip)
+for c in dev libri voxpopuli ami; do python fetch.py $c; done
 
-HF=openslr/librispeech_asr/resolve/main/all
-shards() { for i in $(seq 0 $(($2 - 1))); do printf "$1/%04d.parquet " $i; done; }
-python fetch.py dev  $HF 200 480 validation.clean/0000.parquet
-python fetch.py t100 $HF 150 400 $(shards train.clean.100 14)
-python fetch.py t360 $HF 150 400 $(shards train.clean.360 48)
-python fetch.py t500 $HF 150 400 $(shards train.other.500 64)
-
-python train.py data=t100,t360,t500 mins=130 out=voice.pt
+python train.py data=libri mins=130 out=read.pt
+python train.py data=libri,voxpopuli,ami mins=100 lr=1.5e-3 init=read.pt out=voice.pt
 python export.py voice.pt ../Resources/VoiceModel.bin
 ```
 
-About 30 GB of disk and two and a half hours on a 4-core CPU.
+About 35 GB of disk and four hours on a 4-core CPU, no graphics card needed.

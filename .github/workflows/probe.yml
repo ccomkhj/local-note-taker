@@ -3,13 +3,15 @@ on: { push: { branches: ["claude/**"], paths: [".github/workflows/probe.yml"] } 
 permissions: { contents: read }
 jobs:
   probe:
-    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-27] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-latest, macos-15, macos-26-intel] } }
+    concurrency: { group: "probe-${{ matrix.os }}", cancel-in-progress: true }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - run: |
           sw_vers; uname -m; xcodebuild -version; swift --version; ls /Applications | grep -i xcode; csrutil status
           system_profiler SPAudioDataType
+          ls -d /Applications/Xcode_26*.app /Applications/Xcode_27*.app 2>/dev/null || true
           SDK=$(xcrun --show-sdk-path)
           find $SDK/System/Library/Frameworks/Speech.framework -name '*.swiftinterface' | head
           cat $(find $SDK/System/Library/Frameworks/Speech.framework -name 'arm64e*.swiftinterface' | head -1)

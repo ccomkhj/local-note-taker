@@ -38,15 +38,13 @@ check "half a shortcut does nothing" "! osascript -e 'tell application \"System 
 
 /tmp/press chord 40 17
 sleep 6
-POS=$(osascript -e 'tell application "System Events" to tell process "LocalNoteTaker" to tell window "Live transcript"
-  set b to first UI element of (entire contents as list) whose role is "AXButton" and (description is "Stop" or name is "Stop" or title is "Stop")
-  set {x, y} to position of b
-  set {w, h} to size of b
-  return "" & (x + w div 2) & " " & (y + h div 2)
-end tell' 2>&1)
-echo "stop button: $POS"
-read -r X Y <<<"$POS"
-[[ "$X" =~ ^[0-9]+$ ]] || { read -r W _ < <(system_profiler SPDisplaysDataType | awk '/Resolution/{print $2, $4}'); X=$((W - 60)); Y=68; echo "guessing $X $Y"; }
+# The button sits in the panel's top right corner.
+read -r X Y < <(osascript -e 'tell application "System Events" to tell window "Live transcript" of process "LocalNoteTaker"
+  set {x, y} to position
+  set {w, h} to size
+  return "" & (x + w - 45) & " " & (y + 19)
+end tell')
+echo "stop button at $X $Y"
 /tmp/press click "$X" "$Y"
 sleep 4
 shot 4-clicked-stop

@@ -34,6 +34,9 @@ jobs:
       - name: Use the app
         if: always()
         run: scripts/ci-e2e.sh
+      - name: Transcribe a conversation
+        if: ${{ !cancelled() && matrix.os != 'macos-26-intel' }}
+        run: scripts/ci-speech-test.sh
       - name: Draw the windows
         if: always()
         run: |

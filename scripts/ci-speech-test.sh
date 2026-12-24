@@ -65,7 +65,9 @@ if [ "${CI:-}" = true ]; then # needs the permissions from ci-capture-test.sh
   defaults write com.localnotetaker.app didSetUp -bool true
   SHOTS="$PWD/build/screenshots"; mkdir -p "$SHOTS"; rm -rf "$HOME/Meeting Notes"
   # A stand-in for Claude Code, found like the real one on most Macs: only through the shell's start-up file.
-  mkdir -p "$T/odd place"; echo "export PATH=\"$T/odd place:\$PATH\"" >> "$HOME/.zshrc"
+  mkdir -p "$T/odd place"; echo "export PATH=\"$T/odd place:\$PATH\""  | tee -a "$HOME/.zshrc" >> "$HOME/.bash_profile"
+  echo "login shell: $(dscl . -read "/Users/$USER" UserShell), \$SHELL: $SHELL"
+  for s in zsh bash; do echo "$s finds $(env -i HOME="$HOME" USER="$USER" PATH=/usr/bin:/bin "/bin/$s" -l -i -c 'command -v claude' </dev/null 2>/dev/null | tail -1)"; done
   cat > "$T/odd place/claude" <<'P'
 #!/bin/bash
 [ "$*" = "-p --tools  --strict-mcp-config" ] || { echo "wrong arguments: $*"; exit 1; }

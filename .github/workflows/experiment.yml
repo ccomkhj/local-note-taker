@@ -1,0 +1,21 @@
+name: experiment
+on: push
+jobs:
+  room:
+    if: contains(github.event.head_commit.message, '[experiment]')
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/build-app.sh
+      - run: |
+          set -o pipefail
+          python3 -m venv build/venv && build/venv/bin/pip install -q pyarrow numpy; mkdir -p build/logs
+          for v in none level denoise denoise-level; do for h in far none; do
+            [ $h = none ] && [ $v != none ] && [ $v != level ] && continue
+            echo "=== $v, hint $h"; mkdir -p build/logs/$v-$h
+            LNT_HINT=$h PREP=$v build/venv/bin/python scripts/benchmark.py ES2004a IS1009a TS3003a EN2002a --minutes 6 --room; mv build/logs/*-room.md build/logs/$v-$h/
+          done; done 2>&1 | tee build/logs/experiment.txt
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: experiment, path: build/logs }

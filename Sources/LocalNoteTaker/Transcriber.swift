@@ -143,7 +143,7 @@ final class Transcriber: Recognizer, @unchecked Sendable {
             return (t, { use in for try await r in t.results { await use(r.text, r.isFinal) } })
         }
         let l = await DictationTranscriber.supportedLocale(equivalentTo: locale) ?? locale
-        let t = DictationTranscriber(locale: l, contentHints: [.farField], transcriptionOptions: [.punctuation], reportingOptions: [.volatileResults],
+        let t = DictationTranscriber(locale: l, contentHints: ProcessInfo.processInfo.environment["LNT_HINT"] == "none" ? [] : [.farField], transcriptionOptions: [.punctuation], reportingOptions: [.volatileResults],
                                      attributeOptions: [.audioTimeRange, .transcriptionConfidence])
         return (t, { use in for try await r in t.results { await use(r.text, r.isFinal) } })
     }

@@ -4,7 +4,7 @@ Your reader was either there and wants to act on it, or wasn't and wants to know
 
 ## How to read the transcript
 
-- It was made by speech recognition, so expect wrong words, missing sentences and names spelled in odd ways. Work out what was probably meant. Where a guess would change a decision, a number, a name or a date, write it down with "(unclear)" behind it.
+- It was made by speech recognition, so expect wrong words, missing sentences and names spelled in odd ways. Work out what was probably meant. Where a guess would change a decision, a number, a name or a date, write it down with "(unclear)" behind it, in the language of the report.
 - The speaker labels were made automatically and are sometimes wrong, mostly for short remarks. Use the names exactly as they appear, including "Speaker 2". Don't work out who "Speaker 2" might be.
 - Report only what was said. Don't fill gaps, and don't turn an idea into a decision or a "somebody should" into a task with an owner.
 

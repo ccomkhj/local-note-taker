@@ -11,6 +11,8 @@ Share of speaking time given to the **wrong person**, on recordings that were us
 | VoxConverse: debates, talk shows, news; 47 recordings with up to 8 people | 10.5 % | 43 % | 77 % |
 | AMI: real meetings of 4 people, first 20 minutes; 10 meetings | 22.4 % | 40 % | 70 % |
 
+**In the office**, with one distant microphone in the room instead of headsets, it does worse: on 8 of those AMI meetings 26.7 % went to the wrong person, against 21.1 % in the same meetings with headsets. The closer the Mac is to everybody, the better.
+
 These are harder than a call: everybody shares one track here, including people talking over each other. In a call you are on a track of your own, so only the others have to be told apart.
 
 Together with Apple's speech recognition, on the first ten minutes of real meetings (`scripts/benchmark.py`):

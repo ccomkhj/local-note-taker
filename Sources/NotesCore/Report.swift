@@ -124,6 +124,10 @@ public enum Shell {
         public var reason: Reason
         public var output: String
         public var errorDescription: String? { output }
+        public init(reason: Reason, output: String) {
+            self.reason = reason
+            self.output = output
+        }
     }
 
     /// Input and output go through files, so nothing can block on a full pipe and the text never shows up in the

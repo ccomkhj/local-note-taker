@@ -28,7 +28,9 @@ Apple offers no API for telling speakers apart, so the app has its own, in `Sour
 3. At the end all fingerprints are grouped once more with hindsight: first window by window, then whole groups that sound alike are joined. Implausibly small groups are dissolved, and changes of speaker are moved to the nearest pause or sentence end.
 4. Groups similar to a voice you named before get that name. Unsure means "Speaker 2", not a guess.
 
-In a call your side is always one person: you. When the Mac plays nothing, the app assumes everybody is in the room and separates the microphone track instead.
+In a call your side is one person: you. When the Mac plays nothing, the app assumes everybody is in the room and separates the microphone track instead.
+
+Both can be true at once: a meeting room with somebody on video. Then the microphone track has a second voice that says a good deal (12 seconds and 5 % of the talk) and is clearly unlike the main one. On test recordings that rule took one person for several in 1 % of cases and noticed 84 % of groups. Nobody in the room is assumed to be you until your voice is known, and no voice is learned as yours from such a recording.
 
 ## Echo
 
@@ -43,12 +45,26 @@ This works on text, not sound. Apple's own echo cancellation was left out on pur
 - When a device disappears or the default changes (AirPods!), capture reopens on the new one, and the hole is filled with silence so both tracks stay aligned.
 - The note is saved every ten seconds while recording. After a crash it's there at the next launch.
 
+## Knowing when it's over
+
+- After a call: the call app lets go of the microphone and there are 40 seconds without words from the others. If people were talking in the room anyway, their words count as well.
+- Without a call: 20 minutes without words.
+- When the Mac goes to sleep. What's said after waking up belongs to something else.
+
+## Reports
+
+`Report.swift` puts the template and the transcript together and hands them to a command, normally `claude -p`, on its standard input. Whatever comes back on the standard output is the report. That's the whole interface: no API, no key, and any other program that works like this will do.
+
+- An app started from the Dock doesn't have the `PATH` of your Terminal, so `Shell.environment` asks your shell for its variables first.
+- A transcript is other people's words, and some of them may sound like instructions. The standard command therefore gives Claude no tools and no connectors.
+- The report is a file you may go on editing. The app shows the file as it is, moves it when the note gets a new name, and fills in names given later. It writes it anew only when you ask.
+
 ## What is stored
 
 | | |
 |---|---|
-| `~/Meeting Notes/*.md` | the notes, for you |
+| `~/Meeting Notes/*.md` | the notes and reports, for you |
 | `~/Library/Application Support/Local Note Taker/Transcripts` | the same notes with speakers and times, for the app |
 | `~/Library/Application Support/Local Note Taker/voices.json` | fingerprints of the voices you named, and your own |
 
-Audio is held in memory for a minute and a half, longer only while a language is still being downloaded, and never written to disk. The app makes no network connections of its own; macOS downloads the speech models.
+Audio is held in memory for a minute and a half, longer only while a language is still being downloaded, and never written to disk. The app makes no network connections of its own; macOS downloads the speech models, and Claude Code, if you ask for reports, sends the transcript to Anthropic.

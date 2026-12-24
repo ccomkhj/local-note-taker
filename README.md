@@ -5,6 +5,7 @@ Press **⌃⌥K T** when a call starts, press it again when it's over, and the t
 - **Works with any call app.** Zoom, Slack huddles, Google Meet, Teams, FaceTime: it listens to your microphone and to what your Mac plays, so nothing joins the call.
 - **Knows who is speaking.** Your side is always you. Voices on the other side are told apart; name a speaker once and they're recognized in later calls.
 - **Uses the Mac's own speech recognition.** No third-party speech-to-text, no account, no cloud. Audio is never saved.
+- **Hands the rest to Claude, if you like.** One click turns a transcript into a report, written by Claude Code on your Mac after a template you can edit.
 - **Stays out of the way.** It lives in the menu bar and shows a small live transcript that never takes the keyboard from your call.
 
 ## Install
@@ -28,14 +29,30 @@ The first time, a window walks you through the two permissions (microphone and s
 |---|---|
 | Start and stop | **⌃⌥K T** (hold Control and Option, press K, then T), or the menu bar icon. Change it in Settings, to a single key if you like. |
 | Name a speaker | Click their name at the top of the note. Two speakers who are the same person? Give them the same name. |
+| Get a report | **Write Report** (⌘R) in the note. See [below](#reports-by-claude). |
+| Hide the live transcript | The crossed-out eye, for example while you share your screen. The menu bar icon brings it back. |
 | Fix a line | Right-click it: change who said it, or edit the text. |
 | Get the text out | ⇧⌘C copies the whole transcript. Each note is also a Markdown file in `~/Meeting Notes`. |
 | Speak several languages | Tick them in Settings. The app finds out which one a call is in; the button in the live transcript changes it by hand. |
 | Leave yourself out for a moment | Click **You** in the live transcript. Muting yourself in the call app doesn't mute the notes. |
 
-If you forget to stop, it stops by itself shortly after the call app lets go of the microphone and the others have gone quiet.
+If you forget to start, a small window offers it when a call begins. If you forget to stop, it stops by itself shortly after the call app lets go of the microphone and the others have gone quiet.
 
-In a meeting room without a call it separates the voices the microphone hears.
+### In the office
+
+Put the Mac on the table and press the same shortcut; no call is needed. The voices in the room are told apart, and people who join by video get their own names next to them. You start out as one of the speakers: click yours and choose **This is me**, and the app will try to recognize you next time.
+
+The note ends when you press the shortcut, close the lid, or nobody has talked for 20 minutes. The display may go dark in between.
+
+### Reports by Claude
+
+With [Claude Code](https://claude.com/claude-code) on your Mac (run `claude` once in the Terminal to log in), the app can hand a transcript over and keep the answer: a title, decisions, tasks with names, open questions and what was discussed. It appears in the note and as a second Markdown file next to it. Turn on **Write one after every recording** in Settings and you don't even have to click. Name the speakers whenever you like: the names are filled in afterwards.
+
+What the report looks like is up to the template, a page of plain instructions: **Settings > Reports by Claude > Template**.
+
+There is no API key and nothing to set up: the app runs `claude -p` with the template and the transcript on its standard input. You can change that command, for example to let Claude use a tool, or to call another program. The standard one gives Claude no tools, so nothing said in a meeting can make it do anything but write.
+
+**The transcript leaves your Mac for this**, to Anthropic and under your account. Without reports, nothing does.
 
 ## Good to know
 

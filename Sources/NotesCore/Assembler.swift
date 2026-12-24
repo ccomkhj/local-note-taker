@@ -27,7 +27,7 @@ public enum Assembler {
         guard let top = seconds.indices.max(by: { seconds[$0] < seconds[$1] }) else { return false }
         let all = seconds.reduce(0, +)
         return voices.indices.contains { i in
-            i != top && seconds[i] >= max(12, 0.05 * all) && Vec.dot(voices[i].voice, voices[top].voice) < 0.5 && echo(of: voices[i], in: others) == nil
+            i != top && SpeakerSeparator.Voice.isSomebodyElse(voices[i].voice, seconds[i], main: voices[top].voice, of: all) && echo(of: voices[i], in: others) == nil
         }
     }
 

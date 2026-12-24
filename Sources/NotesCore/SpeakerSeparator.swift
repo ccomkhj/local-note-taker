@@ -7,10 +7,14 @@ import Foundation
 /// hindsight and every word is assigned for good. Audio itself is never kept.
 public final class SpeakerSeparator {
     public struct Tuning: Sendable {
-        /// Groups more similar than this are the same person.
+        /// With fewer fingerprints than this, plain similarity decides; there's no network to speak of yet.
+        public var networkFrom = 80
+        /// Groups more similar than this are the same person, in short recordings.
         public var mergeThreshold: Float = 0.45
         /// The same for the average voices of whole groups, which are much less noisy.
         public var sameVoice: Float = 0.66
+        /// The same after grouping by network, which rarely splits one person in two.
+        public var sameVoiceInNetwork: Float = 0.72
         /// Live: a phrase less similar than this to every known voice starts a new speaker.
         public var liveThreshold: Float = 0.3
         /// Voices heard for less than this in total are folded into the closest other voice.
@@ -23,7 +27,14 @@ public final class SpeakerSeparator {
     }
 
     struct Window { var start: Double, end: Double, voice: [Float]; var length: Double { end - start } }
-    public struct Voice: Sendable { public var voice: [Float]; public var seconds: Double }
+    public struct Voice: Sendable {
+        public var voice: [Float]
+        public var seconds: Double
+        /// One person's own fingerprints vary; this much of a voice this different is another person.
+        static func isSomebodyElse(_ voice: [Float], _ seconds: Double, main: [Float], of all: Double) -> Bool {
+            seconds >= 12 && seconds >= 0.05 * all && Vec.dot(voice, main) < 0.5
+        }
+    }
     public struct Result: Sendable {
         /// Speaker index per word, numbered in order of first appearance.
         public var assignment: [Int]
@@ -147,25 +158,9 @@ public final class SpeakerSeparator {
         guard !ws.isEmpty, !words.isEmpty else {
             return Result(assignment: [Int](repeating: 0, count: words.count), voices: [])
         }
-        var centers = cluster(ws)
-        var path: [Int] = []
-        for _ in 0..<4 {
-            path = smooth(ws, centers)
-            // Re-estimate each voice; drop the ones that turned out to be next to nothing.
-            var kept: [([Float], Double)] = [], dropped = false
-            for k in centers.indices {
-                let mine = ws.indices.filter { path[$0] == k }
-                let secs = speechSeconds(mine.map { ws[$0] })
-                if centers.count > 1, secs < min(tuning.minSpeakerSeconds, speechSeconds(ws) * 0.15) { dropped = true; continue }
-                kept.append((Vec.weightedMean(mine.map { (ws[$0].voice, ws[$0].length) }), secs))
-            }
-            if kept.isEmpty { kept = [(Vec.weightedMean(ws.map { ($0.voice, $0.length) }), 1)] }
-            let joined = join(kept)
-            dropped = dropped || joined.count < kept.count
-            centers = joined
-            if dropped { path = smooth(ws, centers) }
-        }
-        path = smooth(ws, centers)
+        var (path, centers) = group(ws, network: false)
+        // The network always finds several people, so it's only asked once it's clear that there are.
+        if ws.count >= tuning.networkFrom, !isOneVoice(ws, path, centers) { (path, centers) = group(ws, network: true) }
 
         var assignment = wordSpeakers(words, ws, path, centers)
         // Renumber by first appearance.
@@ -179,13 +174,65 @@ public final class SpeakerSeparator {
         return Result(assignment: assignment, voices: voices)
     }
 
+    /// Does everybody but the main speaker sound like them, or say next to nothing?
+    private func isOneVoice(_ ws: [Window], _ path: [Int], _ centers: [[Float]]) -> Bool {
+        let seconds = centers.indices.map { k in speechSeconds(ws.indices.filter { path[$0] == k }.map { ws[$0] }) }
+        let main = seconds.indices.max { seconds[$0] < seconds[$1] }!, all = seconds.reduce(0, +)
+        return !seconds.indices.contains { $0 != main && Voice.isSomebodyElse(centers[$0], seconds[$0], main: centers[main], of: all) }
+    }
+
+    /// The speaker of every window, and what each of them sounds like.
+    private func group(_ ws: [Window], network: Bool) -> ([Int], [[Float]]) {
+        var centers = cluster(ws, network: network)
+        var path: [Int] = []
+        for _ in 0..<4 {
+            path = smooth(ws, centers)
+            // Re-estimate each voice; drop the ones that turned out to be next to nothing.
+            var kept: [([Float], Double)] = [], dropped = false
+            for k in centers.indices {
+                let mine = ws.indices.filter { path[$0] == k }
+                let secs = speechSeconds(mine.map { ws[$0] })
+                if centers.count > 1, secs < min(tuning.minSpeakerSeconds, speechSeconds(ws) * 0.15) { dropped = true; continue }
+                kept.append((Vec.weightedMean(mine.map { (ws[$0].voice, ws[$0].length) }), secs))
+            }
+            if kept.isEmpty { kept = [(Vec.weightedMean(ws.map { ($0.voice, $0.length) }), 1)] }
+            let joined = join(kept, network ? tuning.sameVoiceInNetwork : tuning.sameVoice)
+            dropped = dropped || joined.count < kept.count
+            centers = joined
+            if dropped { path = smooth(ws, centers) }
+        }
+        if network { centers = clearest(ws, centers) }
+        return (smooth(ws, centers), centers)
+    }
+
+    /// Bases each voice on the half of its windows that stand out most from the other voices: the rest are often two
+    /// people at once.
+    private func clearest(_ ws: [Window], _ centers: [[Float]]) -> [[Float]] {
+        guard centers.count > 1 else { return centers }
+        var centers = centers
+        for _ in 0..<3 {
+            let path = smooth(ws, centers)
+            var lead = [[(margin: Float, window: Int)]](repeating: [], count: centers.count)
+            for i in ws.indices {
+                let own = path[i], s = centers.map { Vec.dot($0, ws[i].voice) }
+                lead[own].append((s[own] - s.indices.filter { $0 != own }.map { s[$0] }.max()!, i))
+            }
+            centers = centers.indices.map { k in
+                guard lead[k].count >= 4 else { return centers[k] }
+                let best = lead[k].sorted { $0.margin != $1.margin ? $0.margin > $1.margin : $0.window < $1.window }.prefix((lead[k].count + 1) / 2)
+                return Vec.weightedMean(best.map { (ws[$0.window].voice, ws[$0.window].length) })
+            }
+        }
+        return centers
+    }
+
     /// Groups whose average voices are nearly the same are one person split in two.
-    private func join(_ groups: [([Float], Double)]) -> [[Float]] {
+    private func join(_ groups: [([Float], Double)], _ same: Float) -> [[Float]] {
         var g = groups
         while g.count > 1 {
             var best: Float = -2, a = 0, b = 0
             for i in g.indices { for j in 0..<i { let s = Vec.dot(g[i].0, g[j].0); if s > best { best = s; a = j; b = i } } }
-            if best < tuning.sameVoice { break }
+            if best < same { break }
             g[a] = (Vec.weightedMean([g[a], g[b]]), g[a].1 + g[b].1)
             g.remove(at: b)
         }
@@ -202,9 +249,8 @@ public final class SpeakerSeparator {
         return t
     }
 
-    /// Bottom-up grouping: start with every window on its own and keep joining the two most similar groups.
-    private func cluster(_ all: [Window]) -> [[Float]] {
-        var items = all.filter { $0.length >= 1.0 }.map { ($0.voice, $0.length) }
+    private func cluster(_ all: [Window], network: Bool) -> [[Float]] {
+        var items = all.filter { network || $0.length >= 1.0 }.map { ($0.voice, $0.length) }
         if items.isEmpty { items = all.map { ($0.voice, $0.length) } }
         // Very long meetings: average neighbours first so the pairwise table stays small.
         let limit = 2400
@@ -219,6 +265,18 @@ public final class SpeakerSeparator {
             let step = Double(items.count) / Double(limit)
             items = (0..<limit).map { items[Int(Double($0) * step)] }
         }
+        if network {
+            let g = Spectral.groups(items.map(\.0))
+            return (0...g.max()!).compactMap { k in
+                let mine = items.indices.filter { g[$0] == k }.map { items[$0] }
+                return mine.isEmpty ? nil : Vec.weightedMean(mine)
+            }
+        }
+        return joinBottomUp(items)
+    }
+
+    /// Start with every window on its own and keep joining the two most similar groups.
+    private func joinBottomUp(_ items: [([Float], Double)]) -> [[Float]] {
         let n = items.count
         // Average linkage equals the dot product of the groups' (unnormalized) mean vectors.
         var sim = [Float](repeating: -2, count: n * n)

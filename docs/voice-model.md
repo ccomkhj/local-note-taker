@@ -4,14 +4,15 @@
 
 ## How well it does
 
-Share of speaking time given to the **wrong person**, on recordings that were used neither for training nor for choosing settings (they did serve to compare this model with the one before it):
+Share of speaking time given to the **wrong person**, on recordings that were used neither for training nor for choosing settings (they did serve to compare versions of the app):
 
 | Recordings | Wrong person | Right number of people | Off by one at most |
 |---|---|---|---|
-| VoxConverse: debates, talk shows, news; 47 recordings with up to 8 people | 10.5 % | 43 % | 77 % |
-| AMI: real meetings of 4 people, first 20 minutes; 10 meetings | 22.4 % | 40 % | 70 % |
+| VoxConverse: debates, talk shows, news; 47 recordings with up to 8 people | 10.1 % | 51 % | 85 % |
+| AMI: real meetings of 4 people, first 20 minutes; 10 meetings | 17.9 % | 70 % | 100 % |
+| The same meetings heard by **one microphone on the table**; 8 meetings | 23.8 % | 38 % | 100 % |
 
-**In the office**, with one distant microphone in the room instead of headsets, it does worse: on 8 of those AMI meetings 26.7 % went to the wrong person, against 21.1 % in the same meetings with headsets. The closer the Mac is to everybody, the better.
+The last line is what to expect in the office. More than half of it can't be helped: people talk at the same time, and every moment gets only one name. Even perfect samples would leave 13 % there. The closer the Mac is to everybody, the better.
 
 These are harder than a call: everybody shares one track here, including people talking over each other. In a call you are on a track of your own, so only the others have to be told apart.
 
@@ -28,7 +29,7 @@ Together with Apple's speech recognition, on the first ten minutes of real meeti
 
 "Right person" counts only words that were recognized correctly, which tend to be the clearly spoken ones. The words were recognized by Apple's *dictation* model, because the test machine doesn't offer the better one the app uses on a real Mac.
 
-**Voices from earlier recordings.** Name everybody in one AMI meeting, and in the next meetings with the same people the app recognized 14 of the 33 voices it found, got 1 wrong and left 18 unnamed. After three meetings: 24 right, none wrong, 9 unnamed. (Two groups of four people that weren't used for training.) When in doubt the app leaves a speaker unnamed, because a wrong name is worse than none.
+**Voices from earlier recordings.** Name everybody in one AMI meeting, and in the next meetings with the same people the app recognized 15 of the 31 voices it found, got 1 wrong and left 15 unnamed. After three meetings: 27 right, none wrong, 4 unnamed. (Two groups of four people that weren't used for training.) When in doubt the app leaves a speaker unnamed, because a wrong name is worse than none.
 
 These were the same people in the same room with the same headsets; across different microphones it will do worse.
 

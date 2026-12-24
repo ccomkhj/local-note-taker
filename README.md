@@ -42,6 +42,8 @@ If you forget to start, a small window offers it when a call begins. If you forg
 
 Put the Mac on the table and press the same shortcut; no call is needed. The voices in the room are told apart, and people who join by video get their own names next to them. You start out as one of the speakers: click yours and choose **This is me**, and the app will try to recognize you next time.
 
+Put it in the middle of the table if you can: the closer the voices, the better the notes. If you wear AirPods, the app uses the Mac's own microphone anyway, because theirs would only pick up you. Expect more mistakes than in a call, both in the words and in who said them.
+
 The note ends when you press the shortcut, close the lid, or nobody has talked for 20 minutes. The display may go dark in between.
 
 ### Reports by Claude

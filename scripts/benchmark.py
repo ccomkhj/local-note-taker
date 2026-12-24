@@ -69,9 +69,17 @@ for m in a.meetings:
                 if t < a.minutes * 60: ref.append((t, norm(e.text), who))
     ref.sort()
     t0 = time.time()
-    out = subprocess.run([APP, "--transcribe", *([cut, "-"] if a.room else ["-", cut]), "en-US"], capture_output=True, text=True, env={**os.environ, "LNT_DEBUG": "1"})
-    if out.returncode: raise SystemExit(f"{m}: the app failed: {out.stdout[-500:]} {out.stderr[-2000:]}")
-    out = out.stdout
+    def app(f):
+        o = subprocess.run([APP, "--transcribe", *([f, "-"] if a.room else ["-", f]), "en-US"], capture_output=True, text=True, env={**os.environ, "LNT_DEBUG": "1"})
+        if o.returncode: raise SystemExit(f"{m}: the app failed: {o.stdout[-500:]} {o.stderr[-2000:]}")
+        return o.stdout
+    if os.environ.get("CHUNK"): # experiment: every piece on its own
+        out = ""
+        with wave.open(cut) as r:
+            while d := r.readframes(int(r.getframerate() * float(os.environ["CHUNK"]))):
+                with wave.open(cut + ".piece.wav", "w") as w: w.setparams(r.getparams()); w.writeframes(d)
+                out += app(cut + ".piece.wav") + "\n"
+    else: out = app(cut)
     os.makedirs("build/logs", exist_ok=True)
     with open(f"build/logs/{m}{'-room' if a.room else ''}.md", "w") as f: f.write(out)
     took = time.time() - t0

@@ -40,6 +40,7 @@ final class TrackPipe: @unchecked Sendable {
     /// Only the recognizer hears the louder version; it makes no difference for telling voices apart.
     private var leveler = Leveler(.near)
     private var finder = SpeechFinder()
+    private var isRoom = false
     private var isEnding = false
     /// The finished words of this take.
     private var words: [Word] = []
@@ -55,8 +56,13 @@ final class TrackPipe: @unchecked Sendable {
         get { levelLock.withLock { $0.isMuted } }
         set { levelLock.withLock { $0.isMuted = newValue } }
     }
-    /// Whose voices should be heard.
-    func listen(to reach: Leveler.Reach) { queue.async { self.leveler.reach = reach } }
+    /// Whether everybody around the Mac should be heard, or only the person at the microphone.
+    func listen(toRoom room: Bool) {
+        queue.async {
+            self.isRoom = room
+            self.leveler.reach = room ? .room : .near
+        }
+    }
     /// Recent loudness, 0…1, for the meter.
     var level: Float { levelLock.withLock { $0.level } }
     /// Host time of the last buffer that wasn't digital silence.
@@ -248,15 +254,18 @@ final class TrackPipe: @unchecked Sendable {
         let (punctuation, phrase) = Word.attachPunctuation(raw)
         let words = phrase.map { Word($0.text, $0.start + offset, $0.end + offset) }
         guard !words.isEmpty || !punctuation.isEmpty else { return }
-        let state = await onQueue { () -> (slice: (audio: [Float], start: Double), voices: SpeakerSeparator?, take: (Int, Double), all: [Word])? in
+        let state = await onQueue { () -> (slice: (audio: [Float], start: Double), voices: SpeakerSeparator?, take: (Int, Double), all: [Word], missed: [Missed])? in
             guard id >= self.oldestValid else { return nil }
-            guard let a = words.first, let b = words.last else { return (([], 0), self.voices, (self.take, self.takeStart), []) }
+            guard let a = words.first, let b = words.last else { return (([], 0), self.voices, (self.take, self.takeStart), [], []) }
+            var missed = self.missed(from: self.lastWordEnd, to: a.start)
+            for (x, y) in zip(words, words.dropFirst()) { missed += self.missed(from: x.end, to: y.start) }
             self.words += words
             self.lastWordEnd = max(self.lastWordEnd, b.end)
             self.history.pendingFrom = self.lastWordEnd - 1
-            return (self.history.slice(from: a.start - 1, to: b.end + 1), self.voices, (self.take, self.takeStart), self.words)
+            return (self.history.slice(from: a.start - 1, to: b.end + 1), self.voices, (self.take, self.takeStart), self.words, missed)
         }
         guard let state else { return }
+        for m in state.missed { state.voices?.listen(to: m.stretches, audio: m.audio, start: m.start) }
         let speakers = words.isEmpty ? [] : state.voices?.add(words: words, audio: state.slice.audio, audioStart: state.slice.start)
             ?? [Int](repeating: 0, count: words.count)
         let revised = words.isEmpty ? nil : state.voices?.refine(words: state.all)
@@ -264,9 +273,23 @@ final class TrackPipe: @unchecked Sendable {
                               revised: revised))
     }
 
+    private typealias Missed = (stretches: [ClosedRange<Double>], audio: [Float], start: Double)
+    /// Speech between two words that the recognizer made nothing of. Only in a room, where that happens a lot; in a call
+    /// it would mostly be music and other sounds. On `queue`.
+    private func missed(from: Double, to: Double) -> [Missed] {
+        guard isRoom, to - from >= 1 else { return [] }
+        // Not the edges, which still belong to the words.
+        let found = finder.speech(from: from + 0.15, to: to - 0.15, atLeast: 1)
+        guard let a = found.first?.lowerBound, let b = found.last?.upperBound else { return [] }
+        let s = history.slice(from: a, to: b)
+        return [(found, s.audio, s.start)]
+    }
+
     func finish() async {
         await onQueue { self.isEnding = true }
         await endRecognizer()
+        let (rest, voices) = await onQueue { (self.words.isEmpty ? [] : self.missed(from: self.lastWordEnd, to: self.timeline.seconds), self.voices) }
+        for m in rest { voices?.listen(to: m.stretches, audio: m.audio, start: m.start) }
         // Anything left over comes from a recognizer that failed or never got to start.
         for attempt in 0..<4 {
             guard await onQueue({ self.waiting.contains { abs($0) > 0.001 } }) else { return }

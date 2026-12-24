@@ -381,7 +381,7 @@ final class Recorder: ObservableObject {
     /// Hears the whole room, except in a call taken alone: there, only the person at the microphone should count.
     private func setReach() {
         let alone = sawCall && !beganInRoom && !Assembler.isRoom(micVoices, with: systemVoices)
-        pipes[.mic]?.listen(to: alone ? .near : .room)
+        pipes[.mic]?.listen(toRoom: !alone)
     }
 
     func keepRecording() {

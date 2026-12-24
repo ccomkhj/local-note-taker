@@ -84,4 +84,12 @@ This works on text, not sound. Apple's own echo cancellation was left out on pur
 | `~/Library/Application Support/Local Note Taker/Transcripts` | the same notes with speakers and times, for the app |
 | `~/Library/Application Support/Local Note Taker/voices.json` | fingerprints of the voices you named, and your own |
 
-Audio is held in memory for a minute and a half, longer only while a language is still being downloaded, and never written to disk. The app makes no network connections of its own; macOS downloads the speech models, and Claude Code, if you ask for reports, sends the transcript to Anthropic.
+Audio is held in memory for a minute and a half, longer only while a language is still being downloaded, and never written to disk. The app itself goes online only to download the speech models from Hugging Face. Claude Code, if you ask for reports, sends the transcript to Anthropic.
+
+## Building and testing
+
+```bash
+swift test              # the logic; also runs on Linux
+scripts/build-app.sh    # builds build/Local Note Taker.app
+"build/Local Note Taker.app/Contents/MacOS/LocalNoteTaker" --transcribe me.wav others.wav en-US
+```

@@ -7,3 +7,4 @@ training/pack/
 training/data/
 __pycache__/
 *.pt
+demos/

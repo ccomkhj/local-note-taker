@@ -52,5 +52,5 @@ def dereverb(x, block=60, taps=10):
 if __name__ == "__main__":
     for step in v.split("-"):
         x = {"none": lambda x: x, "denoise": denoise, "level": level, "loud": lambda x: level(x, .12, 60), "fast": lambda x: level(x, down=.05),
-             "hp": highpass, "eq": eq, "wpe": dereverb}[step](x)
+             "louder": lambda x: level(x, .2, 80), "loudfast": lambda x: level(x, .12, 60, .05), "loudest": lambda x: level(x, .3, 120, .05), "hp": highpass, "eq": eq, "wpe": dereverb}[step](x)
     w = wave.open(path, "w"); w.setparams(par); w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes()); w.close()

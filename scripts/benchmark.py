@@ -74,7 +74,7 @@ for m in a.meetings:
     t0 = time.time()
     def app(f):
         o = subprocess.run([APP, "--transcribe", *([f, "-"] if a.room else ["-", f]), "en-US"], capture_output=True, text=True, env={**os.environ, "LNT_DEBUG": "1"})
-        if o.returncode: raise SystemExit(f"{m}: the app failed: {o.stdout[-500:]} {o.stderr[-2000:]}")
+        if o.returncode and not (os.environ.get("CHUNK") and o.returncode == 2): raise SystemExit(f"{m}: the app failed: {o.stdout[-500:]} {o.stderr[-2000:]}")
         return o.stdout
     if os.environ.get("CHUNK"): # experiment: every piece on its own
         out = ""

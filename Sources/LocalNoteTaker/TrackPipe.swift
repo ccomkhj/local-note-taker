@@ -252,8 +252,8 @@ final class TrackPipe: @unchecked Sendable {
     private func finished(_ raw: [Word], offset: Double, from id: Int) async {
         progressAt.withLock { $0 = HostClock.now }
         let (punctuation, phrase) = Word.attachPunctuation(raw)
-        var words = phrase.map { Word($0.text, $0.start + offset, $0.end + offset) }
-        if let t = TrackPipe.loseAfter, id == 1 { words.removeAll { $0.start > t } }
+        let lose = id == 1 ? TrackPipe.loseAfter ?? .infinity : .infinity
+        let words = phrase.map { Word($0.text, $0.start + offset, $0.end + offset) }.filter { $0.start <= lose }
         guard !words.isEmpty || !punctuation.isEmpty else { return }
         let state = await onQueue { () -> (slice: (audio: [Float], start: Double), voices: SpeakerSeparator?, take: (Int, Double), all: [Word], missed: [Missed])? in
             guard id >= self.oldestValid else { return nil }

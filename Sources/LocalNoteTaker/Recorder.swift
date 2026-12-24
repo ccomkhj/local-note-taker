@@ -125,8 +125,9 @@ final class Recorder: ObservableObject {
                 await self?.heard(track, u)
             }, onPartial: { [weak self] s in
                 Task { @MainActor in
-                    self?.partial[track] = s
-                    if !s.isEmpty { self?.talked(on: track) }
+                    guard let self, s != self.partial[track] ?? "" else { return } // the same again isn't more talk
+                    self.partial[track] = s
+                    if !s.isEmpty { self.talked(on: track) }
                 }
             })
         }

@@ -144,6 +144,7 @@ final class Recorder: ObservableObject {
                 transcript?.refreshTitle()
             }
         }
+        setReach()
         startTicker()
 
         do {
@@ -334,6 +335,7 @@ final class Recorder: ObservableObject {
             callGoneSince = now
             keepGoing = false
         }
+        setReach()
         if settings.stopWhenCallEnds {
             var left: Int?
             if !keepGoing, let gone = callGoneSince {
@@ -372,6 +374,12 @@ final class Recorder: ObservableObject {
             playingSilentlySince = nil
             if notice == .noSystemAudio, heard > origin { notice = nil }
         }
+    }
+
+    /// Hears the whole room, except in a call taken alone: there, only the person at the microphone should count.
+    private func setReach() {
+        let alone = sawCall && !beganInRoom && !Assembler.isRoom(micVoices, with: systemVoices)
+        pipes[.mic]?.amplify(upTo: alone ? Leveler.near : Leveler.room)
     }
 
     func keepRecording() {

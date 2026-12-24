@@ -37,6 +37,8 @@ final class TrackPipe: @unchecked Sendable {
     private var oldestValid = 0
     private var take = 0, takeStart = 0.0
     private var voices: SpeakerSeparator?
+    /// Only the recognizer hears the louder version; it makes no difference for telling voices apart.
+    private var leveler = Leveler(most: Leveler.near)
     private var isEnding = false
     /// The finished words of this take.
     private var words: [Word] = []
@@ -52,6 +54,8 @@ final class TrackPipe: @unchecked Sendable {
         get { levelLock.withLock { $0.isMuted } }
         set { levelLock.withLock { $0.isMuted = newValue } }
     }
+    /// How much quiet voices are amplified at most.
+    func amplify(upTo most: Float) { queue.async { self.leveler.most = most } }
     /// Recent loudness, 0…1, for the meter.
     var level: Float { levelLock.withLock { $0.level } }
     /// Host time of the last buffer that wasn't digital silence.
@@ -93,7 +97,7 @@ final class TrackPipe: @unchecked Sendable {
                                                    onFailure: { [weak self] in self?.failed(id) })
         await onQueue {
             guard id == self.generation else { Task { await new.cancel() }; return }
-            new.feed(self.waiting)
+            new.feed(self.leveler.process(self.waiting))
             self.openedAt = HostClock.now
             self.fed = Double(self.waiting.count) / Double(VoiceFeatures.sampleRate)
             self.waiting = []
@@ -232,7 +236,7 @@ final class TrackPipe: @unchecked Sendable {
     private func push(_ x: [Float]) {
         history.append(x)
         if let recognizer {
-            recognizer.feed(x)
+            recognizer.feed(leveler.process(x))
             fed += Double(x.count) / Double(VoiceFeatures.sampleRate)
         } else { waiting += x }
     }

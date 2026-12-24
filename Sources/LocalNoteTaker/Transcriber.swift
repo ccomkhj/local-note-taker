@@ -1,16 +1,14 @@
-import AVFoundation
-import CoreMedia
+import Foundation
 import NotesCore
 import os
-import Speech
 
 /// Finished words, in seconds of the audio fed to the recognizer.
 typealias OnWords = @Sendable ([Word]) async -> Void
 /// What it currently thinks is being said; replaced by the next call or by finished words.
 typealias OnPartial = @Sendable (String) -> Void
 
-/// What a track needs from speech recognition. The app uses `Transcriber`; tests on machines without Apple's speech
-/// models use `ScriptedRecognizer`.
+/// What a track needs from speech recognition. The app uses `Transcriber`; tests on machines too small for the models
+/// use `ScriptedRecognizer`.
 protocol Recognizer: Sendable {
     func feed(_ samples: [Float])
     /// Returns once every word spoken so far has been delivered; false if recognition broke off before that.
@@ -19,231 +17,169 @@ protocol Recognizer: Sendable {
     func cancel() async
 }
 
-/// macOS's own on-device speech recognition for one track.
+/// Speech recognition for one track, on this Mac.
 ///
-/// `SpeechTranscriber` is the model built for long conversations and distant voices. For languages it doesn't
-/// cover, the dictation model stands in. Both run entirely on this Mac.
+/// The sound is cut into pieces of up to half a minute. For English, three recognizers write down each piece and decide
+/// together (`WordVote`); for other languages it's one. Until a piece is complete, a quick look at it is shown.
 final class Transcriber: Recognizer, @unchecked Sendable {
-    private let modules: [any SpeechModule]
-    private let analyzer: SpeechAnalyzer
-    private let input: AsyncStream<AnalyzerInput>
-    private let feedInput: AsyncStream<AnalyzerInput>.Continuation
-    private let format: AVAudioFormat
-    private let source = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(VoiceFeatures.sampleRate), channels: 1, interleaved: false)!
-    private let converter: AVAudioConverter?
-    private var reader: Task<Bool, Never>?
-    private let finishing = OSAllocatedUnfairLock(initialState: false)
+    private let engine: Engine
+    private let language: String
+    private let vocabulary: [String]
+    private let onWords: OnWords, onPartial: OnPartial
+    private let onProgress: @Sendable () -> Void, onFailure: @Sendable () -> Void
+    private let chunker = Chunker()
+    private let queue = DispatchQueue(label: "transcriber", qos: .userInitiated)
+
+    // Confined to `queue`.
+    private var audio: [Float] = []
+    private var start = 0
+    private var lookedAt = 0
+    private var last: Task<Bool, Never>?
+    private var looking = false, ended = false, cancelled = false
+    private var piecesLeft = 0
     private var breakAfter = ProcessInfo.processInfo.environment["LNT_BREAK_AFTER"].flatMap(Double.init).map { Int($0 * 16000) }
     private static let didBreak = OSAllocatedUnfairLock(initialState: false)
-    private let isBroken = OSAllocatedUnfairLock(initialState: false)
 
     /// `onProgress` is called whenever some audio has been worked through, silence included.
     /// `onFailure` is called at most once, if recognition ends without having been asked to.
-    init(locale: Locale, vocabulary: [String], onWords: @escaping OnWords, onPartial: @escaping OnPartial, onProgress: @escaping @Sendable () -> Void,
-         onFailure: @escaping @Sendable () -> Void) async throws {
-        let (module, results) = await Transcriber.module(locale)
-        modules = [module]
-        guard let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module], considering: source) else {
-            throw AudioError("The speech model for this language isn't installed yet.")
-        }
-        format = f
-        converter = f == source ? nil : AVAudioConverter(from: source, to: f)
-        (input, feedInput) = AsyncStream.makeStream()
-        analyzer = SpeechAnalyzer(modules: [module], options: .init(priority: .userInitiated, modelRetention: .lingering))
-        await analyzer.setVolatileRangeChangedHandler { _, _, _ in onProgress() }
-        if !vocabulary.isEmpty {
-            let c = AnalysisContext()
-            c.contextualStrings[.general] = vocabulary
-            try? await analyzer.setContext(c)
-        }
-        reader = Task { [finishing, isBroken] in
-            var ok = true
-            do { try await results { if $1 { await onWords(Transcriber.words($0)) } else { onPartial(String($0.characters)) } } } catch {
-                log.error("results: \(error.localizedDescription, privacy: .public)")
-                ok = false
-            }
-            if !finishing.withLock({ $0 }) { onFailure(); return false }
-            return ok && !isBroken.withLock { $0 }
-        }
-        do { try await analyzer.start(inputSequence: input) } catch {
-            finishing.withLock { $0 = true } // reported by throwing
-            await analyzer.cancelAndFinishNow()
-            throw error
-        }
+    private init(language: String, vocabulary: [String], engine: Engine, onWords: @escaping OnWords, onPartial: @escaping OnPartial,
+                 onProgress: @escaping @Sendable () -> Void, onFailure: @escaping @Sendable () -> Void) {
+        self.language = language
+        self.vocabulary = vocabulary
+        self.engine = engine
+        self.onWords = onWords
+        self.onPartial = onPartial
+        self.onProgress = onProgress
+        self.onFailure = onFailure
+        engine.retain()
     }
-
-    func feed(_ x: [Float]) {
-        if let n = breakAfter { // for testing recovery
-            breakAfter = n - x.count
-            if n <= x.count, !Transcriber.didBreak.withLock({ let was = $0; $0 = true; return was }) {
-                breakAfter = nil
-                isBroken.withLock { $0 = true }
-                Task { [analyzer] in await analyzer.cancelAndFinishNow() }
-            }
-        }
-        // In pieces of a second at most: after a delay, minutes of audio arrive at once.
-        for i in stride(from: 0, to: x.count, by: VoiceFeatures.sampleRate) {
-            let piece = Array(x[i..<min(x.count, i + VoiceFeatures.sampleRate)])
-            if let b = Transcriber.convert(piece, from: source, to: format, using: converter) { feedInput.yield(AnalyzerInput(buffer: b)) }
-        }
-    }
-
-    private static func convert(_ x: [Float], from source: AVAudioFormat, to format: AVAudioFormat, using converter: AVAudioConverter?) -> AVAudioPCMBuffer? {
-        guard !x.isEmpty, let b = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: AVAudioFrameCount(x.count)) else { return nil }
-        b.frameLength = AVAudioFrameCount(x.count)
-        x.withUnsafeBufferPointer { b.floatChannelData![0].update(from: $0.baseAddress!, count: x.count) }
-        guard let converter else { return b }
-        let cap = AVAudioFrameCount(Double(x.count) * format.sampleRate / source.sampleRate) + 64
-        guard let o = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: cap) else { return nil }
-        var given = false
-        converter.convert(to: o, error: nil) { _, status in
-            if given { status.pointee = .noDataNow; return nil }
-            given = true
-            status.pointee = .haveData
-            return b
-        }
-        return o.frameLength > 0 ? o : nil
-    }
-
-    func finish() async -> Bool {
-        finishing.withLock { $0 = true }
-        feedInput.finish()
-        Task { [analyzer] in
-            do { try await analyzer.finalizeAndFinishThroughEndOfInput() } catch {
-                log.error("finish: \(error.localizedDescription, privacy: .public)")
-                await analyzer.cancelAndFinishNow()
-            }
-        }
-        // The results end when the analyzer is done, for better or worse. Waiting for the analyzer itself isn't safe:
-        // once it has failed it may never answer.
-        return await reader?.value ?? false
-    }
-
-    func cancel() async {
-        finishing.withLock { $0 = true }
-        feedInput.finish()
-        await analyzer.cancelAndFinishNow()
-    }
-
-    // MARK: Choosing and installing the model
+    deinit { engine.release() }
 
     static func recognizer(_ locale: Locale, vocabulary: [String], onWords: @escaping OnWords, onPartial: @escaping OnPartial,
                            onProgress: @escaping @Sendable () -> Void, onFailure: @escaping @Sendable () -> Void) async throws -> any Recognizer {
         if ScriptedRecognizer.isOn { return ScriptedRecognizer(onWords: onWords, onPartial: onPartial) }
-        return try await Transcriber(locale: locale, vocabulary: vocabulary, onWords: onWords, onPartial: onPartial, onProgress: onProgress, onFailure: onFailure)
+        guard let l = code(locale) else { throw AudioError("\(displayName(locale)) isn't one of the languages the app understands.") }
+        guard await isInstalled(locale) else { throw AudioError("The speech models aren't installed yet.") }
+        return Transcriber(language: l, vocabulary: vocabulary, engine: .shared, onWords: onWords, onPartial: onPartial, onProgress: onProgress, onFailure: onFailure)
     }
 
-    /// Reads a module's results to the end; the flag says whether the text is final.
-    private typealias Results = @Sendable (@escaping @Sendable (AttributedString, Bool) async -> Void) async throws -> Void
-
-    private static func module(_ locale: Locale) async -> (any SpeechModule, Results) {
-        if SpeechTranscriber.isAvailable, let l = await SpeechTranscriber.supportedLocale(equivalentTo: locale) {
-            let t = SpeechTranscriber(locale: l, transcriptionOptions: [], reportingOptions: [.volatileResults],
-                                      attributeOptions: [.audioTimeRange, .transcriptionConfidence])
-            return (t, { use in for try await r in t.results { await use(r.text, r.isFinal) } })
-        }
-        let l = await DictationTranscriber.supportedLocale(equivalentTo: locale) ?? locale
-        let t = DictationTranscriber(locale: l, contentHints: [.farField], transcriptionOptions: [.punctuation], reportingOptions: [.volatileResults],
-                                     attributeOptions: [.audioTimeRange, .transcriptionConfidence])
-        return (t, { use in for try await r in t.results { await use(r.text, r.isFinal) } })
-    }
-
-    /// How sure Apple's recognizer for a language is about a piece of audio, 0…1, and what it understood.
-    static func confidence(_ audio: [Float], _ locale: Locale) async throws -> (Double, String) {
-        let (module, results) = await module(locale)
-        let source = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(VoiceFeatures.sampleRate), channels: 1, interleaved: false)!
-        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module], considering: source),
-              let buffer = convert(audio, from: source, to: format, using: format == source ? nil : AVAudioConverter(from: source, to: format)) else {
-            throw AudioError("No speech model for \(locale.identifier).")
-        }
-        let analyzer = SpeechAnalyzer(modules: [module])
-        let reader = Task { () -> (Double, String) in
-            let sum = OSAllocatedUnfairLock(initialState: (score: 0.0, weight: 0.0, text: ""))
-            try await results { text, isFinal in
-                guard isFinal else { return }
-                sum.withLock { x in
-                    for run in text.runs {
-                        let t = String(text[run.range].characters)
-                        x.text += t
-                        guard let c = run.transcriptionConfidence, let r = run.audioTimeRange, r.duration.isNumeric else { continue }
-                        x.score += c * r.duration.seconds
-                        x.weight += r.duration.seconds
-                    }
-                }
+    func feed(_ x: [Float]) {
+        queue.async { [self] in
+            guard !ended else { return }
+            if let n = breakAfter { // for testing recovery
+                breakAfter = n - x.count
+                if n <= x.count, !Self.didBreak.withLock({ let was = $0; $0 = true; return was }) { fail(); return }
             }
-            return sum.withLock { ($0.weight > 0 ? $0.score / $0.weight : 0, $0.text) }
+            audio += x
+            // After a delay, minutes of audio arrive at once.
+            while let n = chunker.cut(audio) { take(n) }
+            look()
         }
-        let (stream, feed) = AsyncStream.makeStream(of: AnalyzerInput.self)
-        feed.yield(AnalyzerInput(buffer: buffer))
-        feed.finish()
-        do {
-            try await analyzer.start(inputSequence: stream)
-            try await analyzer.finalizeAndFinishThroughEndOfInput()
-        } catch {
-            await analyzer.cancelAndFinishNow()
-            throw error
-        }
-        return try await reader.value
     }
 
-    private static func words(_ text: AttributedString) -> [Word] {
-        var out: [Word] = []
-        for run in text.runs {
-            let s = String(text[run.range].characters)
-            if let r = run.audioTimeRange, r.start.isNumeric, r.end.isNumeric {
-                out += Word.split(s, r.start.seconds, r.end.seconds)
-            } else if !out.isEmpty {
-                out[out.count - 1].text += s // stray spacing or punctuation
+    /// Hands a piece over to be recognized. Pieces are delivered in order.
+    private func take(_ n: Int) {
+        let piece = Array(audio[..<n]), offset = Double(start) / Double(VoiceFeatures.sampleRate), before = last
+        audio.removeFirst(n)
+        start += n
+        lookedAt = 0
+        piecesLeft += 1
+        last = Task { [weak self] in
+            guard await before?.value ?? true, let self else { return false }
+            guard !queue.sync(execute: { self.cancelled }) else { return false }
+            do {
+                let words = Self.isSilent(piece) ? [] : try await recognize(piece)
+                queue.sync { self.piecesLeft -= 1 }
+                onProgress()
+                if !words.isEmpty { await onWords(words.map { Word($0.text, $0.start + offset, $0.end + offset) }) }
+                return true
+            } catch {
+                log.error("recognizer: \(error.localizedDescription, privacy: .public)")
+                queue.async { self.fail() }
+                return false
             }
         }
-        // Results are separate phrases: make sure they don't run into the previous one.
-        if let f = out.first, TurnBuilder.needsSpace("a", f.text) { out[0].text = " " + f.text }
-        return out
     }
 
-    static func languages() async -> [Locale] {
-        var all = await SpeechTranscriber.supportedLocales
-        for l in await DictationTranscriber.supportedLocales
-        where !all.contains(where: { $0.identifier(.bcp47) == l.identifier(.bcp47) }) { all.append(l) }
-        return all.sorted { displayName($0) < displayName($1) }
-    }
-
-    static func modelName(_ l: Locale) async -> String { String(describing: type(of: await module(l).0)) }
-
-    static func displayName(_ l: Locale) -> String {
-        Locale.current.localizedString(forIdentifier: l.identifier) ?? l.identifier
-    }
-
-    static func isInstalled(_ locale: Locale) async -> Bool {
-        if ScriptedRecognizer.isOn { return true }
-        let m = await module(locale).0
-        guard await AssetInventory.status(forModules: [m]) == .installed else { return false }
-        // The model may be here because of another app. This one still has to claim the language.
-        if let l = (m as? any LocaleDependentSpeechModule)?.selectedLocales.first, await !AssetInventory.reservedLocales.contains(where: { $0.identifier(.bcp47) == l.identifier(.bcp47) }) {
-            do { try await AssetInventory.reserve(locale: l) } catch { return false } // `install` makes room
+    private func recognize(_ piece: [Float]) async throws -> [Word] {
+        let (language, vocabulary) = (language, vocabulary)
+        let lead = try await engine.run { try $0.recognize(piece, with: .words, language: language, times: true) }.words
+        guard !lead.isEmpty else { return [] }
+        var others: [String] = []
+        for f in ModelStore.opinions(for: language) {
+            others.append(try await engine.run { try $0.recognize(piece, with: f, language: language, times: false, vocabulary: vocabulary) }.text)
+            onProgress()
         }
-        return true
+        return WordVote.decide(lead, others, terms: vocabulary)
     }
 
-    /// Asks macOS to fetch the language's speech model. It's shared with the rest of the system and kept up to date by it.
-    /// `keeping` are other languages the user wants, not to be given up for this one.
-    static func install(_ locale: Locale, keeping: [Locale] = [], progress: @escaping @MainActor (Double) -> Void) async throws {
-        let m = await module(locale).0
-        var request: AssetInstallationRequest?
-        do { request = try await AssetInventory.assetInstallationRequest(supporting: [m]) } catch {
-            // macOS lets an app hold only a few languages at a time: let go of the others and ask again.
-            let keep = Set(keeping.map { $0.identifier(.bcp47) })
-            for l in await AssetInventory.reservedLocales where !keep.contains(l.identifier(.bcp47)) { await AssetInventory.release(reservedLocale: l) }
-            request = try await AssetInventory.assetInstallationRequest(supporting: [m])
+    /// Every few seconds, a first impression of the piece that's still being spoken. Only when there's time for it.
+    private func look() {
+        guard !looking, piecesLeft == 0, audio.count - lookedAt >= 3 * VoiceFeatures.sampleRate, !Self.isSilent(audio) else { return }
+        looking = true
+        lookedAt = audio.count
+        let now = audio, begin = start, language = language
+        Task { [weak self, engine] in
+            let text = try? await engine.run { try $0.recognize(now, with: .words, language: language, times: false).text }
+            self?.looked(text, at: begin)
         }
-        guard let request else { return }
-        let watch = Task { @MainActor in
-            while !Task.isCancelled {
-                progress(request.progress.fractionCompleted)
-                try? await Task.sleep(for: .milliseconds(200))
-            }
+    }
+    private func looked(_ text: String?, at begin: Int) {
+        queue.async { [self] in
+            looking = false
+            guard !ended, begin == start, let text, !text.isEmpty else { return }
+            onPartial(text)
         }
-        defer { watch.cancel() }
-        try await request.downloadAndInstall()
+    }
+
+    /// Nothing but the faintest hiss: recognizers make things up when they get no speech at all.
+    private static func isSilent(_ x: [Float]) -> Bool { !x.contains { abs($0) > 0.002 } }
+
+    private func fail() {
+        guard !ended else { return }
+        ended = true
+        onFailure()
+    }
+
+    func finish() async -> Bool {
+        let (task, ok) = queue.sync { () -> (Task<Bool, Never>?, Bool) in
+            guard !ended else { return (nil, false) }
+            if !audio.isEmpty { take(audio.count) }
+            ended = true
+            return (last, true)
+        }
+        return ok ? await task?.value ?? true : false
+    }
+
+    func cancel() async { queue.sync { ended = true; cancelled = true; audio = [] } }
+
+    // MARK: Languages and models
+
+    /// What the recognizer knows, with the region most people would expect.
+    private static let known = ["en-US", "de-DE", "fr-FR", "es-ES", "it-IT", "pt-PT", "nl-NL", "pl-PL", "el-GR", "ar-SA", "ja-JP", "zh-CN", "ko-KR", "vi-VN"]
+    private static func code(_ l: Locale) -> String? {
+        l.language.languageCode.map(\.identifier).flatMap { c in known.contains { $0.hasPrefix(c + "-") } ? c : nil }
+    }
+    static func languages() async -> [Locale] { known.map(Locale.init(identifier:)).sorted { displayName($0) < displayName($1) } }
+
+    static func modelName(_ l: Locale) -> String {
+        guard let c = code(l) else { return "none" }
+        return ([.words] + ModelStore.opinions(for: c)).map(\.name).joined(separator: " + ")
+    }
+    static func displayName(_ l: Locale) -> String { Locale.current.localizedString(forIdentifier: l.identifier) ?? l.identifier }
+
+    static func isInstalled(_ l: Locale) async -> Bool {
+        ScriptedRecognizer.isOn || code(l).map { ModelStore.files(for: $0).allSatisfy(ModelStore.has) } ?? false
+    }
+    static func install(_ l: Locale, progress: @escaping @MainActor (Double) -> Void) async throws {
+        guard let c = code(l) else { throw AudioError("\(displayName(l)) isn't one of the languages the app understands.") }
+        try await ModelStore.fetch(ModelStore.files(for: c), progress: progress)
+    }
+
+    /// How likely each of these languages is to be the one spoken, 0…1.
+    static func confidence(_ audio: [Float], among ids: [String]) async throws -> [(language: String, confidence: Double)] {
+        let codes = ids.map { code(Locale(identifier: $0)) }
+        let p = try await Engine.shared.run { try $0.languages(audio, among: Array(Set(codes.compactMap { $0 }))) }
+        return zip(ids, codes).compactMap { id, c in c.flatMap { p[$0] }.map { (id, $0) } }
     }
 }

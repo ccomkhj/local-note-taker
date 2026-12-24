@@ -1,5 +1,8 @@
 # The voice model
 
+> [!NOTE]
+> Who speaks when is now decided by a larger model ([design.md](design.md#who-is-speaking)); this one recognizes people from one recording to the next, and stands in when there are no turns. The tables below were measured with this model alone and Apple's recognizer. Newer figures are in [experiments](../experiments/README.md).
+
 `Resources/VoiceModel.bin` (4 MB) turns 1.5 seconds of speech into a *voice fingerprint*: 192 numbers that come out similar when the same person speaks and different when somebody else does. It knows nothing about words. macOS has no such thing for apps to use, so this one was trained for this app, from scratch, with the scripts in [`training/`](../training).
 
 ## How well it does

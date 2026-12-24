@@ -7,7 +7,7 @@ for d in ("engine","models","data/ami","out"): os.makedirs(d,exist_ok=True)
 if not os.path.isdir("transcribe.cpp"): subprocess.run(["git","clone","-q","--depth","1","--branch",V,REPO],check=True)
 urllib.request.urlretrieve(f"{REPO}/releases/download/{V}/transcribe-native-{V[1:]}-macos-arm64-metal.tar.gz","engine.tar.gz")
 subprocess.run(["tar","xzf","engine.tar.gz","-C","engine"],check=True); os.remove("engine.tar.gz")
-for r,f in (("cohere-transcribe-2.0","Q4_K_M"),("granite-speech-5.0-470m-turboctc","Q8_0"),("parakeet-rnnt-1.1b","Q8_0"),("Nemotron-3-Diarization","Q8_0")):
+for r,f in (("cohere-transcribe-2.0","Q4_K_M"),("cohere-transcribe-03-2026","Q4_K_M"),("parakeet-rnnt-1.1b","Q8_0"),("Nemotron-3-Diarization","Q8_0")):
     get(f"handy-computer/{r}-gguf",f"{r}-{f}.gguf",local_dir="models")
 for name,split in (("dev","validation.clean"),("clean","test.clean")):   # LibriSpeech, CC BY 4.0
     os.makedirs(f"data/{name}",exist_ok=True)

@@ -17,7 +17,7 @@ struct SetupView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Ready in a minute").font(.system(size: 24, weight: .bold))
+                Text("Ready in a few minutes").font(.system(size: 24, weight: .bold))
                 Text("Everything happens on this Mac. No audio is stored or sent anywhere.").foregroundStyle(.secondary)
             }
             GroupBox {
@@ -109,9 +109,9 @@ struct SetupView: View {
         do {
             let all = settings.languages.map(Locale.init(identifier:))
             for (i, l) in all.enumerated() where await !Transcriber.isInstalled(l) {
-                try await Transcriber.install(l, keeping: all) { progress = (Double(i) + $0) / Double(all.count) }
+                try await Transcriber.install(l) { progress = (Double(i) + $0) / Double(all.count) }
             }
-        } catch { problem = "The language couldn't be downloaded. \(error.localizedDescription)" }
+        } catch { problem = "The speech models couldn't be downloaded. \(error.localizedDescription)" }
         progress = nil
         await checkLanguage()
     }

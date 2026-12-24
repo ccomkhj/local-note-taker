@@ -1,4 +1,4 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.1
 import PackageDescription
 
 var targets: [Target] = [
@@ -8,12 +8,18 @@ var targets: [Target] = [
     .testTarget(name: "NotesCoreTests", dependencies: ["NotesCore"]),
 ]
 #if os(macOS)
-targets.append(.executableTarget(name: "LocalNoteTaker", dependencies: ["NotesCore"]))
+targets += [
+    // transcribe.cpp, which runs the speech models. Only Engine.swift knows about it.
+    .binaryTarget(name: "CTranscribe", url: "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/TranscribeCpp.xcframework.zip",
+                  checksum: "f28118bb9223a5165319fff039af5ba0c8d645b55840ea9644c7d9ca88363ccd"),
+    .executableTarget(name: "LocalNoteTaker", dependencies: ["NotesCore", "CTranscribe"],
+                      linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
+]
 #endif
 
 let package = Package(
     name: "LocalNoteTaker",
-    platforms: [.macOS("26.0")],
+    platforms: [.macOS(.v15)],
     targets: targets,
     swiftLanguageModes: [.v5]
 )

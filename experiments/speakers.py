@@ -15,7 +15,7 @@ def by_overlap(words,seg,slack=1.0):
         else: k=max(ov,key=lambda k:(ov[k],k==last))
         out.append((a,b,w,k)); last=k
     return out
-D=dict(mid=3.0,pause=1.5,end=0.7,gap=0.6,off=4.0,floor=0.6,span=3.0,near=0.5)
+D=dict(mid=3.0,pause=0.3,end=0.0,gap=0.6,off=9.0,floor=0.0,span=3.0,near=0.8)
 def by_sequence(words,seg,**k):
     """All words together (Viterbi): a word fits a person as far as they were speaking then, those who hold the floor longer
     are likelier than somebody throwing in a "yeah", and people rarely change in mid-sentence."""

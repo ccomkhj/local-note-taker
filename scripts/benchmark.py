@@ -89,7 +89,7 @@ for m in a.meetings:
     best = max(sum(pairs[(r, h)] for r, h in zip(x, H)) for x in itertools.permutations(pad, len(H))) if len(pad) < 9 else 0
     n = sum(pairs.values())
     totals.append((len(ref), n, best))
-    if len(totals) == 1: print("Recognizer:", "Apple's model for conversations" if "model: SpeechTranscriber" in out else "Apple's older dictation model; the better one isn't available on this Mac")
+    if len(totals) == 1: print("Recognizer:", next((l[7:] for l in out.splitlines() if l.startswith("model: ")), "unknown"))
     print(f"{m}{' (room)' if a.room else ''}: {len({r[2] for r in ref})} people, found {len({h[1] for h in hyp})}; {len(ref)} words spoken, {len(hyp)} written, "
           f"{n / max(1, len(ref)):.0%} matched; right speaker {best / max(1, n):.1%}; {took:.0f} s for {a.minutes:.0f} min", flush=True)
     # Where words go missing: long runs that weren't matched point to lost audio, scattered ones to the recognizer.

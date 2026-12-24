@@ -6,6 +6,7 @@ if CommandLine.arguments.dropFirst().first?.hasPrefix("--") == true, DevTools.ha
     app.setActivationPolicy(.prohibited)
     Task { @MainActor in
         let code = await DevTools.run(Array(CommandLine.arguments.dropFirst()))
+        Engine.shared.shutDown()
         exit(code)
     }
     app.run()

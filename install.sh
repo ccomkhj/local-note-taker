@@ -4,13 +4,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 fail() { echo "✗ $1" >&2; exit 1; }
 [ "$(uname)" = Darwin ] || fail "This is a Mac app."
-[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ] || fail "Needs macOS 26 or later; this Mac has $(sw_vers -productVersion)."
-[ "$(uname -m)" = arm64 ] || fail "Needs a Mac with Apple silicon: Apple's speech recognition for conversations doesn't run on Intel."
+[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 15 ] || fail "Needs macOS 15 or later; this Mac has $(sw_vers -productVersion)."
+[ "$(uname -m)" = arm64 ] || fail "Needs a Mac with Apple silicon: the speech models are too slow on Intel."
 xcode-select -p >/dev/null 2>&1 || { xcode-select --install || true; fail "Finish installing the Command Line Tools in the window that just opened, then run this again."; }
 
 xcrun --find swift >/dev/null 2>&1 || fail "Swift isn't set up. Open Xcode once, or run: xcode-select --install"
 V=$(swift --version 2>/dev/null | sed -n 's/.*Swift version \([0-9]*\)\.\([0-9]*\).*/\1 \2/p' | head -1)
-[ "$(echo "$V" | awk '{print ($1 * 100 + $2 >= 602)}')" = 1 ] || fail "Xcode or its Command Line Tools are too old. Update them in System Settings > General > Software Update, then run this again."
+[ "$(echo "$V" | awk '{print ($1 * 100 + $2 >= 601)}')" = 1 ] || fail "Xcode or its Command Line Tools are too old. Update them in System Settings > General > Software Update, then run this again."
 
 echo "Building… (about two minutes)"
 swift package clean # updating on top of an old build has hung the compiler

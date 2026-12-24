@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs a small synthesized call through Apple's recognizer and the whole pipeline. Needs Apple silicon.
+# Runs a small synthesized call through the recognizers and the whole pipeline. Needs Apple silicon.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 BIN="build/Local Note Taker.app/Contents/MacOS/LocalNoteTaker"
@@ -63,7 +63,7 @@ say -v Anna -o "$T/de2.wav" --data-format=LEI16@16000 "Guten Morgen zusammen. Fa
 LNT_PACE=2 "$BIN" --transcribe - "$T/de2.wav" en-US,de-DE 2>&1 | tee build/logs/speech-german2.txt; check build/logs/speech-german2.txt "Guten Morgen" "Dokumentation" "Freitag"
 grep -qiw "good\|and" build/logs/speech-german2.txt && { echo "✗ leftovers of the wrong language"; bad=1; }
 if [ "${CI:-}" = true ]; then # needs the permissions from ci-capture-test.sh
-  echo "=== everything together: the real app, live sound, Apple's recognizer, a saved note"
+  echo "=== everything together: the real app, live sound, speech recognition, a saved note"
   defaults write com.localnotetaker.app didSetUp -bool true
   SHOTS="$PWD/build/screenshots"; mkdir -p "$SHOTS"; rm -rf "$HOME/Meeting Notes"
   # A stand-in for Claude Code, found like the real one on most Macs: only through the shell's start-up file.

@@ -41,8 +41,7 @@ final class AppModel: ObservableObject {
         settings.$languages.dropFirst().sink { l in
             guard settings.didSetUp else { return }
             Task {
-                let all = l.map(Locale.init(identifier:))
-                for x in all where await !Transcriber.isInstalled(x) { try? await Transcriber.install(x, keeping: all) { _ in } }
+                for x in l.map(Locale.init(identifier:)) where await !Transcriber.isInstalled(x) { try? await Transcriber.install(x) { _ in } }
             }
         }.store(in: &watching)
         hotKeys.onFire = { [weak self] in self?.recorder.toggle() }

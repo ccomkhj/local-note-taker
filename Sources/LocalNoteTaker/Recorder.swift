@@ -168,13 +168,13 @@ final class Recorder: ObservableObject {
     /// For recordings from files: returns when all of it has been fed in.
     func waitForFiles() async { for f in files { await f.value } }
 
-    /// Makes sure macOS has the speech model, telling the user if that takes a moment.
+    /// Makes sure the speech models are there, telling the user if that takes a moment.
     private func install(_ language: String) async throws {
         let l = Locale(identifier: language)
         if await Transcriber.isInstalled(l) { return }
         notice = .downloading(0)
         defer { if case .downloading = notice { notice = nil } }
-        try await Transcriber.install(l, keeping: settings.languages.map(Locale.init(identifier:))) { [weak self] p in
+        try await Transcriber.install(l) { [weak self] p in
             if case .downloading = self?.notice { self?.notice = .downloading(p) }
         }
     }
@@ -229,26 +229,11 @@ final class Recorder: ObservableObject {
 
     private func findLanguage(_ pipe: TrackPipe) async {
         let audio = await pipe.recentAudio(20)
-        var scores: [(language: String, confidence: Double)] = [], paused = false
-        for l in settings.languages {
-            let locale = Locale(identifier: l)
-            guard await Transcriber.isInstalled(locale) else { continue }
-            var c = try? await Transcriber.confidence(audio, locale).0
-            if c == nil, !paused {
-                // macOS limits how many recognizers may run at once.
-                paused = true
-                for p in pipes.values { await p.pause() }
-                c = try? await Transcriber.confidence(audio, locale).0
-            }
-            if let c { scores.append((l, c)) }
-            if Task.isCancelled { break }
-        }
+        let scores = (try? await Transcriber.confidence(audio, among: settings.languages)) ?? []
         let best = Task.isCancelled ? language : LanguageGuess.choose(current: language, scores: scores)
         log.info("language: \(scores.map { "\($0.language) \($0.confidence)" }.joined(separator: ", "), privacy: .public) -> \(best, privacy: .public)")
-        guard best != language else {
-            if paused { for p in pipes.values { await p.resume() } }
-            return
-        }
+        guard best != language else { return }
+        do { try await install(best) } catch { log.error("install: \(error.localizedDescription, privacy: .public)"); return }
         language = best
         transcript?.locale = best
         for (track, p) in pipes {

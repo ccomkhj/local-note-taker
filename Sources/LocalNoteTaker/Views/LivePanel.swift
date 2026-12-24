@@ -183,7 +183,7 @@ struct NoticeBar: View {
                 Text("Your microphone is completely silent. Is it switched off, or is another one chosen?")
                 Spacer()
             case .downloading(let p):
-                Text("Getting the language from Apple, once. Nothing you say is lost.")
+                Text("Getting the speech models, once. Nothing you say is lost.")
                 Spacer()
                 ProgressView(value: p).frame(width: 70)
             case .failed(let s):

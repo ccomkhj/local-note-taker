@@ -4,16 +4,16 @@ Press **⌃⌥K T** when a call starts, press it again when it's over, and the t
 
 - **Works with any call app.** Zoom, Slack huddles, Google Meet, Teams, FaceTime: it listens to your microphone and to what your Mac plays, so nothing joins the call.
 - **Knows who is speaking.** Your side is always you. Voices on the other side are told apart; name a speaker once and they're recognized in later calls.
-- **Uses the Mac's own speech recognition.** No third-party speech-to-text, no account, no cloud. Audio is never saved.
+- **Recognizes speech on your Mac.** Open models, downloaded once; no account, no cloud. Audio is never saved.
 - **Hands the rest to Claude, if you like.** One click turns a transcript into a report, written by Claude Code on your Mac after a template you can edit.
 - **Stays out of the way.** It lives in the menu bar and shows a small live transcript that never takes the keyboard from your call.
 
 ## Install
 
-You need a Mac with Apple silicon and macOS 26 or later.
+You need a Mac with Apple silicon, macOS 15 or later, and room for the speech models: 3.9 GB for English, 1.6 GB for other languages. 16 GB of memory is recommended.
 
 ```bash
-git clone https://github.com/ccomkhj/local-note-taker
+git clone -b main https://github.com/ccomkhj/local-note-taker
 cd local-note-taker
 ./install.sh
 ```
@@ -61,7 +61,7 @@ There is no API key and nothing to set up: the app runs `claude -p` with the tem
 - **Headphones give the best result.** With loudspeakers, your microphone hears the others too. The app removes those doubled words, but it can't undo two people talking at once.
 - **Speaker separation makes mistakes**, mostly with short interjections, people talking over each other and very similar voices. [How well it does](docs/voice-model.md).
 - **Not yet tried in live calls.** The whole path from live sound to the saved note is tested automatically, with synthetic voices played aloud and with recorded meetings. Do a short trial call before you rely on it.
-- **One language per call.** Apple's recognizer can't follow a conversation that mixes them.
+- **One language per call**, out of 14: Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese.
 - **Tell people you're taking notes.** In many places recording or transcribing a conversation without consent is illegal.
 
 ## How it works
@@ -73,3 +73,14 @@ swift test              # the logic; also runs on Linux
 scripts/build-app.sh    # builds build/Local Note Taker.app
 "build/Local Note Taker.app/Contents/MacOS/LocalNoteTaker" --transcribe me.wav others.wav en-US
 ```
+
+## Models
+
+Downloaded from [Hugging Face](https://huggingface.co/handy-computer) and run by [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT). They come with licences of their own:
+
+| | For | Licence |
+|---|---|---|
+| Cohere Transcribe 2.0 and 03-2026 | words | Apache 2.0 |
+| Parakeet RNNT 1.1B, by NVIDIA | words (English) | CC BY 4.0 |
+| Nemotron 3 Diarization, by NVIDIA | who speaks when | [OpenMDW 1.1](https://openmdw.ai/license/1-1/) |
+| VoxLingua107 ECAPA | which language it is | Apache 2.0 |

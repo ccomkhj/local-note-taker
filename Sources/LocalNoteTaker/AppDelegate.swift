@@ -67,6 +67,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
     }
 
+    func applicationWillTerminate(_ n: Notification) { Engine.shared.shutDown() }
+
     /// Offers to take notes once per call, for those who forget.
     private func lookForCalls() {
         Task { [weak self] in

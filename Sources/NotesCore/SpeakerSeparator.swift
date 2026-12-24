@@ -45,6 +45,9 @@ public final class SpeakerSeparator {
     public var tuning: Tuning
     private var windows: [Window] = []
     private var live: [(sum: [Float], seconds: Double)] = []
+    /// Who was speaking when, if something else has found that out. Then the fingerprints only say what each of them
+    /// sounds like, to recognize people from one recording to the next.
+    public var turns: [SpeakerTurn] = []
 
     public init(model: VoiceModel?, tuning: Tuning = Tuning()) {
         self.model = model
@@ -155,6 +158,12 @@ public final class SpeakerSeparator {
     /// Every so often while recording, groups everything so far again and continues from there, so that early mistakes
     /// don't stay on screen. Returns the new speakers of all `words`, or nil when it isn't time yet.
     public func refine(words: [Word]) -> [Int]? {
+        if !turns.isEmpty {
+            let r = finish(words: words)
+            live = r.voices.map { v in (v.voice.map { $0 * Float(max(v.seconds, 1)) }, v.seconds) }
+            lastLive = r.assignment.last ?? 0
+            return r.assignment
+        }
         let heard = windows.reduce(0) { $0 + $1.length }
         // Less often as the recording grows: grouping takes longer and changes less.
         guard heard - refinedAt > max(30, refinedAt * 0.15) else { return nil }
@@ -171,6 +180,7 @@ public final class SpeakerSeparator {
     /// Assign all words with hindsight. `words` are the track's final words (a subset of what was fed is fine).
     public func finish(words: [Word]) -> Result {
         let ws = windows.sorted { $0.start < $1.start }
+        if !turns.isEmpty, !words.isEmpty { return follow(turns, words, ws) }
         guard !ws.isEmpty, !words.isEmpty else {
             return Result(assignment: [Int](repeating: 0, count: words.count), voices: [])
         }
@@ -194,6 +204,18 @@ public final class SpeakerSeparator {
         }
         assignment = assignment.map { order[$0]! }
         return Result(assignment: assignment, voices: voices)
+    }
+
+    /// The words by turns, and the voice of each person from the moments when nobody else was speaking.
+    private func follow(_ turns: [SpeakerTurn], _ words: [Word], _ ws: [Window]) -> Result {
+        let t = SpeakerTurns(turns), who = t.assign(words)
+        var order: [Int] = []
+        for k in who where !order.contains(k) { order.append(k) }
+        let voices = order.map { k in
+            let own = ws.filter { t.isAlone(k, $0.start, $0.end) }
+            return Voice(voice: own.isEmpty ? [] : Vec.weightedMean(own.map { ($0.voice, $0.length) }), seconds: t.seconds(k))
+        }
+        return Result(assignment: who.map { order.firstIndex(of: $0)! }, voices: voices)
     }
 
     /// Does everybody but the main speaker sound like them, or say next to nothing?

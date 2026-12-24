@@ -1,9 +1,9 @@
 # How it works
 
 ```
-microphone ──► 16 kHz ──► Apple speech recognition ──► words ─┐
+microphone ──► 16 kHz ──► speech recognition ──────► words ─┐
                      └──► voice fingerprints                  ├─► echo removed ─► turns ─► note
-Mac's sound ─► 16 kHz ──► Apple speech recognition ──► words ─┘
+Mac's sound ─► 16 kHz ──► speech recognition ──────► words ─┘
                      └──► voice fingerprints ─► who said it
 ```
 
@@ -15,13 +15,19 @@ The tap also hears music, videos and notification sounds. Speech in those ends u
 
 ## Speech recognition
 
-`SpeechAnalyzer` with `SpeechTranscriber`, the on-device model Apple introduced in macOS 26 for long conversations and distant speakers. For languages it doesn't cover, `DictationTranscriber` stands in. macOS downloads the language model once and shares it with the rest of the system.
+Open models, run on the Mac's graphics chip by [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp). `ModelStore.swift` lists them, downloads each once at a fixed version and checks it. Only `Engine.swift` knows the library, so it can be exchanged.
 
-Apple's recognizer has to be told the language. If you use several, the app plays the first eight seconds of speech to the recognizer of each and compares how sure they are. The difference is large: in a small test with English, German and Korean, 0.85 to 0.98 for the right language and 0.04 to 0.45 for the wrong ones. If it isn't your usual language, the beginning is done over.
+The sound is cut in pauses into pieces of up to half a minute (`Chunker.swift`). In English three recognizers write down each piece and decide together (`WordVote.swift`): two that agree can correct the first, but not remove its words, because in lively talk the others skip more than the first one makes up. Other languages have the first recognizer only. Words you expect, such as names, count as soon as one recognizer hears them.
+
+Apple's recognizer was used before. It needed macOS 26, and on the test machine it matched far fewer words of a meeting; see [experiments](../experiments/README.md).
+
+If you use several languages, a small model listens to the first eight seconds and says which of them it is. If it isn't your usual one, the beginning is done over.
 
 ## Who is speaking
 
-Apple offers no API for telling speakers apart, so the app has its own, in `Sources/NotesCore/SpeakerSeparator.swift`:
+A diarization model (Nemotron 3 Diarization) listens to the whole track and says who speaks when, also when several do at once. `SpeakerTurns.swift` then gives all words to people together: a change of speaker in mid-sentence is unlikely, after a sentence it's free. The app's own voice fingerprints say what each person sounds like, so they're recognized in the next recording.
+
+If there are no such turns, the fingerprints do it alone, in `Sources/NotesCore/SpeakerSeparator.swift`:
 
 1. Each finished phrase is cut into 1.5-second windows, and a small neural network turns each into a *voice fingerprint*, 192 numbers. The network knows nothing about words. See [voice-model.md](voice-model.md).
 2. While recording, each window goes to the closest voice so far or starts a new one. That's the provisional name in the live transcript. Every half minute, later less often, everything so far is grouped again, so early mistakes correct themselves.

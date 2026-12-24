@@ -37,6 +37,8 @@ final class TrackPipe: @unchecked Sendable {
     private var oldestValid = 0
     private var take = 0, takeStart = 0.0
     private var voices: SpeakerSeparator?
+    /// Hears the sound as it is; goes on undisturbed when the recognizer changes.
+    private let diarizer: Diarizer?
     /// Only the recognizer hears the louder version; it makes no difference for telling voices apart.
     private var leveler = Leveler(.near)
     private var finder = SpeechFinder()
@@ -81,6 +83,7 @@ final class TrackPipe: @unchecked Sendable {
         }
         self.model = model
         voices = model.map { SpeakerSeparator(model: $0) }
+        diarizer = model != nil && ModelStore.has(.speakers) && !ScriptedRecognizer.isOn ? Diarizer() : nil
         queue = DispatchQueue(label: "track.\(name)", qos: .userInitiated)
     }
 
@@ -243,6 +246,7 @@ final class TrackPipe: @unchecked Sendable {
     private func push(_ x: [Float]) {
         history.append(x)
         finder.process(x)
+        diarizer?.feed(x)
         if let recognizer {
             recognizer.feed(leveler.process(x))
             fed += Double(x.count) / Double(VoiceFeatures.sampleRate)
@@ -266,6 +270,7 @@ final class TrackPipe: @unchecked Sendable {
             return (self.history.slice(from: a.start - 1, to: b.end + 1), self.voices, (self.take, self.takeStart), self.words, missed)
         }
         guard let state else { return }
+        if let t = await diarizer?.turns() { state.voices?.turns = t }
         for m in state.missed { state.voices?.listen(to: m.stretches, audio: m.audio, start: m.start) }
         let speakers = words.isEmpty ? [] : state.voices?.add(words: words, audio: state.slice.audio, audioStart: state.slice.start)
             ?? [Int](repeating: 0, count: words.count)
@@ -299,6 +304,7 @@ final class TrackPipe: @unchecked Sendable {
         }
         let (rest, voices) = await onQueue { (self.words.isEmpty ? [] : self.missed(from: self.lastWordEnd, to: self.timeline.seconds), self.voices) }
         for m in rest { voices?.listen(to: m.stretches, audio: m.audio, start: m.start) }
+        if let t = await diarizer?.turns(end: true) { voices?.turns = t }
     }
 
     /// For testing `replayLostEnd`: the first recognizer's words from this time on are lost.

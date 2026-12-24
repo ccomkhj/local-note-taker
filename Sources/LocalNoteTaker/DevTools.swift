@@ -2,19 +2,21 @@ import AppKit
 import AVFoundation
 import CoreAudio
 import NotesCore
+import os
 import SwiftUI
 
 /// Command-line helpers for testing the app without clicking through it:
 ///
 ///     LocalNoteTaker --transcribe mic.wav others.wav [language,…]   print the finished note ("-" for no file)
 ///     LocalNoteTaker --which-language file.wav en-US de-DE …      how sure each language's recognizer is
+///     LocalNoteTaker --dictate language < files.txt               one line of text for each sound file
 ///     LocalNoteTaker --capture-test [seconds]                     check that both tracks deliver audio
 ///     LocalNoteTaker --screenshots folder                         draw the app's windows with sample notes
 ///
 /// `--take-note seconds` is different: it runs the real app, which takes one note of what the Mac hears and quits.
 @MainActor
 enum DevTools {
-    nonisolated static func handles(_ s: String) -> Bool { ["--transcribe", "--which-language", "--capture-test", "--screenshots"].contains(s) }
+    nonisolated static func handles(_ s: String) -> Bool { ["--transcribe", "--dictate", "--which-language", "--capture-test", "--screenshots"].contains(s) }
 
     static var noteSeconds: Double? {
         let a = CommandLine.arguments
@@ -24,6 +26,7 @@ enum DevTools {
     static func run(_ a: [String]) async -> Int32 {
         switch a[0] {
         case "--transcribe": await transcribe(a)
+        case "--dictate": await dictate(a.count > 1 ? a[1] : "en-US")
         case "--which-language": await whichLanguage(a)
         case "--capture-test": await captureTest(a.count > 1 ? Double(a[1]) ?? 5 : 5)
         default: await screenshots(URL(fileURLWithPath: a.count > 1 ? a[1] : "."))
@@ -44,7 +47,7 @@ enum DevTools {
         let m = scratchModel()
         if a.count > 3 { m.settings.languages = a[3].split(separator: ",").map(String.init) }
         var files: [Track: URL] = [:]
-        print("model:", await Transcriber.modelName(Locale(identifier: m.settings.languages[0])))
+        print("model:", Transcriber.modelName(Locale(identifier: m.settings.languages[0])))
         for (t, i) in [(Track.mic, 1), (.system, 2)] where a.count > i && a[i] != "-" { files[t] = URL(fileURLWithPath: a[i]) }
         await m.recorder.start(fileSources: files)
         guard m.recorder.state == .recording else {
@@ -58,18 +61,32 @@ enum DevTools {
         return 0
     }
 
+    private static func dictate(_ language: String) async -> Int32 {
+        let l = Locale(identifier: language)
+        do {
+            try await Transcriber.install(l) { _ in }
+            setvbuf(stdout, nil, _IOLBF, 0)
+            while let path = readLine() {
+                let words = OSAllocatedUnfairLock(initialState: [Word]())
+                let r = try await Transcriber.recognizer(l, vocabulary: [], onWords: { w in words.withLock { $0 += w } }, onPartial: { _ in }, onProgress: {}, onFailure: {})
+                try await FilePlayer.read(URL(fileURLWithPath: path)) { r.feed($0) }
+                guard await r.finish() else { print("failed: \(path)"); return 1 }
+                print(words.withLock { $0.map(\.text).joined() }.trimmingCharacters(in: .whitespaces))
+            }
+        } catch { print("failed: \(error.localizedDescription)"); return 1 }
+        return 0
+    }
+
     private static func whichLanguage(_ a: [String]) async -> Int32 {
         guard a.count > 2, let f = try? AVAudioFile(forReading: URL(fileURLWithPath: a[1])), let r = Resampler(from: f.processingFormat.sampleRate),
               let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length)), (try? f.read(into: b)) != nil else { return 1 }
         let x = r.convert(Array(UnsafeBufferPointer(start: b.floatChannelData![0], count: Int(b.frameLength))))
-        for id in a.dropFirst(2) {
-            let l = Locale(identifier: id)
-            do {
-                if await !Transcriber.isInstalled(l) { try await Transcriber.install(l) { _ in } }
-                let t = HostClock.now, (c, text) = try await Transcriber.confidence(x, l)
-                print(String(format: "  %@ %.3f (%.1f s)", id, c, HostClock.now - t), text.prefix(110))
-            } catch { print("  \(id) failed: \(error)") }
-        }
+        do {
+            for id in a.dropFirst(2) { try await Transcriber.install(Locale(identifier: id)) { _ in } }
+            let t = HostClock.now, scores = try await Transcriber.confidence(x, among: Array(a.dropFirst(2)))
+            for s in scores { print(String(format: "  %@ %.3f", s.language, s.confidence)) }
+            print(String(format: "  (%.1f s)", HostClock.now - t))
+        } catch { print("  failed: \(error.localizedDescription)"); return 1 }
         return 0
     }
 
@@ -142,7 +159,7 @@ enum DevTools {
     }
 }
 
-/// Stands in for speech recognition where Apple's models don't run (Intel, virtual machines), so that everything around
+/// Stands in for speech recognition where the models don't fit (small test machines), so that everything around
 /// it can be tested: `--scripted-speech`. "Recognizes" the next line of a script for every two seconds of sound.
 final class ScriptedRecognizer: Recognizer, @unchecked Sendable {
     static let isOn = CommandLine.arguments.contains("--scripted-speech")

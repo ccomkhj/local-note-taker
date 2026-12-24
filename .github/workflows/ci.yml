@@ -36,8 +36,6 @@ jobs:
       - name: Transcribe a conversation
         if: ${{ !cancelled() && matrix.os != 'macos-26-intel' }}
         run: scripts/ci-speech-test.sh
-        env:
-          REPEAT: ${{ contains(github.event.head_commit.message, '[repeat]') }}
       - name: Score real meetings
         if: ${{ !cancelled() && matrix.os != 'macos-26-intel' && contains(github.event.head_commit.message, '[benchmark]') }}
         run: |

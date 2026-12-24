@@ -252,7 +252,8 @@ final class TrackPipe: @unchecked Sendable {
     private func finished(_ raw: [Word], offset: Double, from id: Int) async {
         progressAt.withLock { $0 = HostClock.now }
         let (punctuation, phrase) = Word.attachPunctuation(raw)
-        let words = phrase.map { Word($0.text, $0.start + offset, $0.end + offset) }
+        var words = phrase.map { Word($0.text, $0.start + offset, $0.end + offset) }
+        if let t = TrackPipe.loseAfter, id == 1 { words.removeAll { $0.start > t } }
         guard !words.isEmpty || !punctuation.isEmpty else { return }
         let state = await onQueue { () -> (slice: (audio: [Float], start: Double), voices: SpeakerSeparator?, take: (Int, Double), all: [Word], missed: [Missed])? in
             guard id >= self.oldestValid else { return nil }
@@ -299,6 +300,9 @@ final class TrackPipe: @unchecked Sendable {
         let (rest, voices) = await onQueue { (self.words.isEmpty ? [] : self.missed(from: self.lastWordEnd, to: self.timeline.seconds), self.voices) }
         for m in rest { voices?.listen(to: m.stretches, audio: m.audio, start: m.start) }
     }
+
+    /// For testing `replayLostEnd`: the first recognizer's words from this time on are lost.
+    private static let loseAfter = ProcessInfo.processInfo.environment["LNT_LOSE_AFTER"].flatMap(Double.init)
 
     /// Now and then a recognizer ends without the last sentence. The sound is still in memory: have it heard again.
     private func replayLostEnd() {

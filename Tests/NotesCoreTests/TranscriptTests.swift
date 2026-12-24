@@ -123,6 +123,11 @@ func text(_ w: [Word]) -> String { w.map(\.text).joined().trimmingCharacters(in:
         let sys = timed("13.6:The 13.8:customer 14.5:in 14.6:Hamburg 15.2:asked 15.4:to 15.5:gain 15.9:this 16.0:morning 21.1:perfect 21.9:then")
         let mic = timed("13.8:The 14.0:customer 14.6:in 14.7:Hamburg 15.0:and 15.2:asked 15.2:again 15.4:this 15.5:morning 15.7:Thursday 16.4:works 16.6:for 16.7:me. 18.8:I 18.9:will 21.8:Perfect 22.1:then")
         #expect(text(EchoFilter.clean(mic: mic, system: sys)) == "Thursday works for me. I will")
+        // The first word of the reply right after the echo, then a gap in the recognizer's word times.
+        let gap = [Word("Thursday", 16.5, 16.9)] + timed("17.6:works 17.7:for 18.3:me.")
+        let echo = timed("13.8:The 14.0:customer 14.7:in 15.1:Hamburg 15.4:and 15.5:asked 15.6:again 16.0:this 16.2:morning")
+        #expect(text(EchoFilter.clean(mic: echo.dropLast() + [Word("morning", 16.2, 16.5)] + gap, system: sys)) == "Thursday works for me.")
+        #expect(EchoFilter.clean(mic: echo + [Word("thing", 16.5, 16.9)], system: sys).isEmpty)
     }
     @Test func leavesEverythingAloneWithHeadphones() {
         let mine = words("I think so too.", at: 3)

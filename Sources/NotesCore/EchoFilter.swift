@@ -51,7 +51,9 @@ public enum EchoFilter {
                 // Word times are too rough to tell, but the order of the words isn't.
                 let first = (i..<j).first { echoed[$0] }!, last = (i..<j).last { echoed[$0] }!
                 if first - i >= 2, !isMisheard(i..<first, nextTo: match[first]!, step: -1) { keep += mic[i..<first] }
-                a = j - last > 2 && !isMisheard((last + 1)..<j, nextTo: match[last]!, step: 1) ? last + 1 : j
+                // A single word there is mostly a misheard one, unless you went on talking.
+                let goesOn = j < mic.count && !echoed[j] && mic[j].start - mic[j - 1].end < 1.5
+                a = j - last > (goesOn ? 1 : 2) && !isMisheard((last + 1)..<j, nextTo: match[last]!, step: 1) ? last + 1 : j
             } else {
                 // Mostly you, with a long stretch of echo before or after it in the same breath.
                 let head = runLength(from: i, to: j, step: 1, echoed), tail = runLength(from: j - 1, to: i - 1, step: -1, echoed)

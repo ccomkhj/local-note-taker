@@ -52,6 +52,7 @@ This works on text, not sound. Apple's own echo cancellation was left out on pur
 
 - Capture starts the moment you press the shortcut. If the recognizer needs a few seconds, the audio waits for it.
 - If recognition breaks off in the middle, a new recognizer continues after the last finished word; the audio since then is still in memory.
+- If there was speech after the last recognized word, the end is recognized once more before the note is saved.
 - When a device disappears or the default changes (AirPods!), capture reopens on the new one, and the hole is filled with silence so both tracks stay aligned.
 - The note is saved every ten seconds while recording. After a crash it's there at the next launch.
 

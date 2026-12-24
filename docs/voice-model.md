@@ -20,14 +20,20 @@ Together with Apple's speech recognition, on the first ten minutes of real meeti
 
 | Meeting (AMI, 4 people) | People found | Words matched | Right person |
 |---|---|---|---|
-| ES2004a | 4 | 57 % | 97.3 % |
-| IS1009a | 4 | 61 % | 96.1 % |
-| EN2002a, lively, with people talking at once | 4 | 47 % | 93.7 % |
-| TS3003a, one person says almost everything | 1 | 68 % | 99.0 % |
+| ES2004a | 4 | 57 % | 97.2 % |
+| IS1009a | 4 | 61 % | 96.0 % |
+| EN2002a, lively, with people talking at once | 4 | 46 % | 95.2 % |
+| TS3003a, one person says almost everything | 1 | 68 % | 98.8 % |
+| **All four together** | | **56 %** | **97 %** |
+| ES2004a, one microphone on the table | 4 | 25 % | 86.0 % |
+| IS1009a, the same | 5 | 51 % | 93.7 % |
+| EN2002a, the same | 6 | 37 % | 85.9 % |
+| TS3003a, the same | 2 | 34 % | 98.0 % |
+| **All four together** | | **37 %** | **91 %** |
 
 "Words matched" compares with a transcript made by hand from a headset per person; the app hears one mixed track. ES2004a and IS1009a are from the half that the settings were chosen on.
 
-"Right person" counts only words that were recognized correctly, which tend to be the clearly spoken ones. The words were recognized by Apple's *dictation* model, because the test machine doesn't offer the better one the app uses on a real Mac.
+"Right person" counts only words that were recognized correctly, which tend to be the clearly spoken ones. The words were recognized by Apple's *dictation* model, because the test machine doesn't offer the better one the app uses on a real Mac. With one microphone on the table that model misses most of what is said. How much better the newer one does isn't measured yet; `python3 scripts/benchmark.py --room` shows it on your Mac.
 
 **Voices from earlier recordings.** Name everybody in one AMI meeting, and in the next meetings with the same people the app recognized 15 of the 31 voices it found, got 1 wrong and left 15 unnamed. After three meetings: 27 right, none wrong, 4 unnamed. (Two groups of four people that weren't used for training.) When in doubt the app leaves a speaker unnamed, because a wrong name is worse than none.
 

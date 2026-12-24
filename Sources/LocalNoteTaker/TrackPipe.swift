@@ -39,6 +39,7 @@ final class TrackPipe: @unchecked Sendable {
     private var voices: SpeakerSeparator?
     /// Only the recognizer hears the louder version; it makes no difference for telling voices apart.
     private var leveler = Leveler(.near)
+    private var finder = SpeechFinder()
     private var isEnding = false
     /// The finished words of this take.
     private var words: [Word] = []
@@ -235,6 +236,7 @@ final class TrackPipe: @unchecked Sendable {
 
     private func push(_ x: [Float]) {
         history.append(x)
+        finder.process(x)
         if let recognizer {
             recognizer.feed(leveler.process(x))
             fed += Double(x.count) / Double(VoiceFeatures.sampleRate)

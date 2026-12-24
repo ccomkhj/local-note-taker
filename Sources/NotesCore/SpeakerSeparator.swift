@@ -67,21 +67,7 @@ public final class SpeakerSeparator {
                 for i in r { out[i] = currentLiveSpeaker(at: words[i].mid) }
                 continue
             }
-            let mel = VoiceFeatures.logMel(audio[s..<e])
-            let frames = mel.count / VoiceFeatures.bands
-            let w = Int(tuning.window * 100), h = Int(tuning.hop * 100)
-            var starts = [0]
-            if frames > w {
-                let n = Int((Double(frames - w) / Double(h)).rounded(.up))
-                starts = (0...n).map { $0 * (frames - w) / max(n, 1) }
-            }
-            var added: [Window] = []
-            for t in starts {
-                let n = min(w, frames - t)
-                let v = model.embed(mel: mel[(t * VoiceFeatures.bands)..<((t + n) * VoiceFeatures.bands)])
-                let t0 = audioStart + Double(s) / rate + Double(t) / 100
-                added.append(Window(start: t0, end: t0 + Double(n) / 100 + 0.015, voice: v))
-            }
+            let added = embed(audio[s..<e], from: audioStart + Double(s) / rate, model)
             windows += added
             let ids = added.map { assignLive($0) }
             for i in r {
@@ -96,6 +82,36 @@ public final class SpeakerSeparator {
     /// For tests: add a fingerprint as if it had been computed.
     func addWindow(start: Double, end: Double, voice: [Float]) { windows.append(Window(start: start, end: end, voice: voice)) }
     func keepWindows(_ wanted: (Double, Double) -> Bool) { windows.removeAll { !wanted($0.start, $0.end) } }
+
+    /// Speech the recognizer made nothing of still says who was talking, and with few words every bit counts.
+    /// `audio` begins at `start`; each of `stretches` is one uninterrupted piece of speech in it.
+    public func listen(to stretches: [ClosedRange<Double>], audio: [Float], start: Double) {
+        guard let model else { return }
+        let rate = Double(VoiceFeatures.sampleRate)
+        for r in stretches {
+            let s = max(0, Int((r.lowerBound - start) * rate)), e = min(audio.count, Int((r.upperBound - start) * rate))
+            guard e - s >= 4800 else { continue }
+            windows += embed(audio[s..<e], from: start + Double(s) / rate, model)
+        }
+    }
+
+    /// Cuts a piece of speech into overlapping windows and takes the fingerprint of each.
+    private func embed(_ audio: ArraySlice<Float>, from: Double, _ model: VoiceModel) -> [Window] {
+        let mel = VoiceFeatures.logMel(audio)
+        let frames = mel.count / VoiceFeatures.bands
+        let w = Int(tuning.window * 100), h = Int(tuning.hop * 100)
+        var starts = [0]
+        if frames > w {
+            let n = Int((Double(frames - w) / Double(h)).rounded(.up))
+            starts = (0...n).map { $0 * (frames - w) / max(n, 1) }
+        }
+        return starts.map { t in
+            let n = min(w, frames - t)
+            let v = model.embed(mel: mel[(t * VoiceFeatures.bands)..<((t + n) * VoiceFeatures.bands)])
+            let t0 = from + Double(t) / 100
+            return Window(start: t0, end: t0 + Double(n) / 100 + 0.015, voice: v)
+        }
+    }
 
     private func mid(_ w: Window) -> Double { (w.start + w.end) / 2 }
 
@@ -159,8 +175,14 @@ public final class SpeakerSeparator {
             return Result(assignment: [Int](repeating: 0, count: words.count), voices: [])
         }
         var (path, centers) = group(ws, network: false)
-        // The network always finds several people, so it's only asked once it's clear that there are.
-        if ws.count >= tuning.networkFrom, !isOneVoice(ws, path, centers) { (path, centers) = group(ws, network: true) }
+        if ws.count >= tuning.networkFrom {
+            // The network likes to find several people. Unless one of the two ways finds a clearly different voice, it's one.
+            let (p, c) = group(ws, network: true)
+            if !isOneVoice(ws, path, centers) || !isOneVoice(ws, p, c) {
+                centers = clearest(ws, c)
+                path = smooth(ws, centers)
+            }
+        }
 
         var assignment = wordSpeakers(words, ws, path, centers)
         // Renumber by first appearance.
@@ -201,7 +223,6 @@ public final class SpeakerSeparator {
             centers = joined
             if dropped { path = smooth(ws, centers) }
         }
-        if network { centers = clearest(ws, centers) }
         return (smooth(ws, centers), centers)
     }
 

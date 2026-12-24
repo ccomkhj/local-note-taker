@@ -39,3 +39,18 @@ import Testing
         #expect(l.process([Float](repeating: 0, count: 16000)).allSatisfy { $0 == 0 })
     }
 }
+
+@Suite struct SpeechFinding {
+    @Test func findsLongerStretchesOnly() {
+        var f = SpeechFinder(), x: [Float] = []
+        // Three seconds of quiet, two of talk, one of quiet, a cough, two of quiet.
+        for (seconds, level) in [(3.0, 0.001), (2, 0.05), (1, 0.001), (0.2, 0.05), (2, 0.001)] as [(Double, Float)] {
+            x += (0..<Int(seconds * 16000)).map { _ in Float.random(in: -level...level) }
+        }
+        for i in stride(from: 0, to: x.count, by: 700) { f.process(Array(x[i..<min(i + 700, x.count)])) } // in odd pieces
+        let r = f.speech(from: 0, to: 9, atLeast: 1)
+        #expect(r.count == 1)
+        #expect(abs(r[0].lowerBound - 3) < 0.1 && abs(r[0].upperBound - 5) < 0.1)
+        #expect(f.speech(from: 3.5, to: 4, atLeast: 1).isEmpty)
+    }
+}

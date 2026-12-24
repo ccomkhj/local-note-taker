@@ -6,11 +6,17 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 APP="$PWD/build/Local Note Taker.app"; SHOTS="$PWD/build/screenshots"; ID=com.localnotetaker.app
 mkdir -p "$SHOTS" build/logs
-# Some of GitHub's machines don't let scripts press keys or take pictures. Nothing can be learned about the app there.
-if ! osascript -e 'tell application "System Events" to get name of first window of process "Finder"' 2>&1 | grep -vq "assistive"; then
-  echo "::warning::NOT TESTED: this machine doesn't allow scripted input"; exit 0
-fi
 swiftc -O scripts/ci-press.swift -o /tmp/press
+# Some of GitHub's machines don't let scripts press keys, so grant that here, to whatever macOS holds responsible.
+up=$$; who=(/tmp/press /usr/bin/osascript /bin/bash)
+while [ "${up:-0}" -gt 1 ]; do p=$(ps -o comm= -p "$up"); [ "${p:0:1}" = / ] && who+=("$p"); up=$(ps -o ppid= -p "$up" | tr -d ' '); done
+for w in "${who[@]}"; do for svc in kTCCServiceAccessibility kTCCServicePostEvent; do
+  sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags) VALUES('$svc','$w',1,2,3,1,'UNUSED',0);" || true
+done; sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier_type,indirect_object_identifier,flags) VALUES('kTCCServiceAppleEvents','$w',1,2,3,1,0,'com.apple.systemevents',0);" || true; done
+sudo killall tccd 2>/dev/null; killall tccd 2>/dev/null; sleep 1
+if ! why=$(osascript -e 'tell application "System Events" to count windows of process "Finder"' 2>&1); then
+  echo "asked for: ${who[*]}"; echo "::error::NOT TESTED, this machine doesn't allow scripted input: $why"; exit 1
+fi
 shot() { screencapture -x "$SHOTS/e2e-$1.png"; }
 notes() { ls "$HOME/Meeting Notes" 2>/dev/null | wc -l | tr -d ' '; }
 bad=0

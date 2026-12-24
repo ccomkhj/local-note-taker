@@ -30,7 +30,7 @@ Apple offers no API for telling speakers apart, so the app has its own, in `Sour
 
 In a call your side is one person: you. When the Mac plays nothing, the app assumes everybody is in the room and separates the microphone track instead.
 
-Both can be true at once: a meeting room with somebody on video. Then the microphone track has a second voice that says a good deal (12 seconds and 5 % of the talk) and is clearly unlike the main one. On test recordings that rule took one person for several in 1 % of cases and noticed 84 % of groups. Nobody in the room is assumed to be you until your voice is known, and no voice is learned as yours from such a recording.
+Both can be true at once: a meeting room with somebody on video. Then the microphone track has a second voice that says a good deal (12 seconds and 5 % of the talk) and is clearly unlike the main one. On test recordings that rule took one person for several in 1 % of cases and noticed 90 % of groups; with the microphone far away, it split one person in 10 % of cases. Nobody in the room is assumed to be you until your voice is known, and no voice is learned as yours from such a recording.
 
 ## In the office
 

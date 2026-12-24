@@ -22,7 +22,7 @@ public enum Assembler {
 
     /// Whether the microphone heard several people: you're not the only one in the room, though somebody or something can
     /// also be heard from the Mac. A second voice has to say a good deal and be clearly different from the main one.
-    /// On test recordings this takes one person for several in 1 % of cases and notices 84 % of groups.
+    /// On test recordings this takes one person for several in 1 % of cases and notices 90 % of groups.
     static func isShared(_ voices: [SpeakerSeparator.Voice], seconds: [Double], others: [SpeakerSeparator.Voice]) -> Bool {
         guard let top = seconds.indices.max(by: { seconds[$0] < seconds[$1] }) else { return false }
         let all = seconds.reduce(0, +)

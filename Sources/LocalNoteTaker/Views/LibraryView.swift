@@ -133,7 +133,7 @@ struct NoteView: View {
                             Text("Claude is writing the report…").foregroundStyle(.secondary)
                             Button("Cancel") { model.writing[note.id]?.cancel() }.controlSize(.small)
                         }
-                    } else if let report { ReportView(text: report) }
+                    } else if let report { ReportView(text: report, title: note.title) }
                 } else {
                     ForEach(note.lines) { line in
                         LineView(model: model, note: note, line: line, highlight: highlight, isEditing: .init(get: { editing == line.id }, set: { editing = $0 ? line.id : nil }))

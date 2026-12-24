@@ -95,12 +95,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
         p.title = "Take notes?"
-        let host = NSHostingView(rootView: OfferView(app: app, shortcut: model.settings.shortcut.display, take: { [weak self] in
+        p.contentView = NSHostingView(rootView: OfferView(app: app, shortcut: model.settings.shortcut.display, take: { [weak self] in
             self?.closeOffer()
             if self?.recorder.state == .idle { self?.recorder.toggle() }
         }, dismiss: { [weak self] in self?.closeOffer() }))
-        p.contentView = host
-        p.setContentSize(host.fittingSize)
+        p.setContentSize(NSSize(width: 390, height: 66))
         if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.maxX - p.frame.width - 16, y: s.maxY - p.frame.height - 16)) }
         p.orderFrontRegardless()
         offer = p

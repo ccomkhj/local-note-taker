@@ -217,7 +217,8 @@ struct OfferView: View {
             Button("Not Now", action: dismiss)
             Button("Take Notes", action: take).buttonStyle(.borderedProminent)
         }
-        .padding(14).frame(width: 390)
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.regularMaterial)
         .ignoresSafeArea()
     }

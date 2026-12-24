@@ -43,7 +43,7 @@ cat "$HOME/Meeting Notes/"*.md | head -20
 check "others were heard" "grep -q 'Speaker 1' \"$HOME/Meeting Notes/\"*.md"
 
 # Pressing only the first key must do nothing.
-/tmp/press chord 40; sleep 3; /tmp/press chord 17; sleep 2
+/tmp/press chord 40; sleep 0.3; shot 6-half; sleep 3; /tmp/press chord 17; sleep 2
 check "half a shortcut does nothing" "! osascript -e 'tell application \"System Events\" to exists window \"Live transcript\" of process \"LocalNoteTaker\"' | grep -q true"
 
 /tmp/press chord 40 17
@@ -76,7 +76,28 @@ pkill -9 -x LocalNoteTaker; sleep 1
 open "$APP" --args --scripted-speech
 sleep 4
 check "a crash doesn't lose the note" "[ $(notes) = 4 ]"
-touch /tmp/quiet; kill $PLAYER 2>/dev/null
+osascript -e "tell application id \"$ID\" to quit" || true
+sleep 3
+
+# A call starts, and nobody has pressed anything.
+rm -f /tmp/call; open "$APP" --args --scripted-speech --pretend-call /tmp/call
+sleep 3; echo Zoom > /tmp/call; sleep 12
+shot 7-offer
+read -r X Y < <(osascript -e 'tell application "System Events" to tell window "Take notes?" of process "LocalNoteTaker"
+  set {x, y} to position
+  set {w, h} to size
+  return "" & (x + w - 50) & " " & (y + h div 2)
+end tell')
+check "a call makes the app offer to take notes" "[ -n '${X:-}' ]"
+[ -n "${X:-}" ] && /tmp/press click "$X" "$Y"
+sleep 10
+shot 8-accepted
+check "one click takes them" "osascript -e 'tell application \"System Events\" to exists window \"Live transcript\" of process \"LocalNoteTaker\"' | grep -q true"
+# The call ends and the others go quiet.
+touch /tmp/quiet; kill $PLAYER 2>/dev/null; pkill afplay; rm /tmp/call
+sleep 30; shot 9-call-over
+sleep 25
+check "the note ends by itself after the call" "ls \"$HOME/Meeting Notes/\" | grep -q 'Zoom call' && ! osascript -e 'tell application \"System Events\" to exists window \"Live transcript\" of process \"LocalNoteTaker\"' | grep -q true"
 osascript -e "tell application id \"$ID\" to quit" || true
 sleep 2
 check "quits" "! pgrep -x LocalNoteTaker >/dev/null"

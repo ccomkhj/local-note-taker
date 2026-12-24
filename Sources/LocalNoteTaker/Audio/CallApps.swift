@@ -19,6 +19,7 @@ enum CallApps {
 
     /// `knownOnly` leaves out apps that may use the microphone for something else, such as dictation.
     static func current(knownOnly: Bool = false) -> String? {
+        if let pretended { return try? String(contentsOfFile: pretended, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) }
         let me = getpid()
         for p in AudioObjectID.system.readObjects(kAudioHardwarePropertyProcessObjectList) {
             guard p.read(kAudioProcessPropertyIsRunningInput, default: UInt32(0)) == 1,
@@ -30,6 +31,12 @@ enum CallApps {
         }
         return nil
     }
+
+    /// For tests, `--pretend-call file`: the call app is whatever the file says, and the call is over when it's gone.
+    private static let pretended: String? = {
+        let a = CommandLine.arguments
+        return a.firstIndex(of: "--pretend-call").flatMap { a.indices.contains($0 + 1) ? a[$0 + 1] : nil }
+    }()
 
     /// Is anything besides this app making sound?
     static func isAnythingPlaying() -> Bool {

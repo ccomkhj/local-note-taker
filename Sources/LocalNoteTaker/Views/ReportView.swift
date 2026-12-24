@@ -4,10 +4,17 @@ import SwiftUI
 /// Draws a report. Knows the Markdown that reports are made of, not all there is.
 struct ReportView: View {
     var text: String
+    /// Already on screen, so not needed again.
+    var title = ""
+
+    private var blocks: [Report.Block] {
+        let all = Report.blocks(text)
+        return Report.title(of: text) == title ? Array(all.dropFirst()) : all
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(Report.blocks(text).enumerated()), id: \.offset) { _, b in block(b) }
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in block(b) }
         }
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)

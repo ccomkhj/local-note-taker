@@ -41,7 +41,7 @@ In a meeting room without a call it separates the voices the microphone hears.
 
 - **Headphones give the best result.** With loudspeakers, your microphone hears the others too. The app removes those doubled words, but it can't undo two people talking at once.
 - **Speaker separation makes mistakes**, mostly with short interjections, people talking over each other and very similar voices. [How well it does](docs/voice-model.md).
-- **Not yet tried in live calls.** The whole path from the Mac's audio to the note is tested automatically with played-back speech and recorded meetings. Do a short trial call before you rely on it.
+- **Not yet tried in live calls.** The whole path from live sound to the saved note is tested automatically, with synthetic voices played aloud and with recorded meetings. Do a short trial call before you rely on it.
 - **One language per call.** Apple's recognizer can't follow a conversation that mixes them.
 - **Tell people you're taking notes.** In many places recording or transcribing a conversation without consent is illegal.
 

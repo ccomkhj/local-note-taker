@@ -54,6 +54,7 @@ say -v Samantha -o "$T/en.wav" --data-format=LEI16@16000 "Good morning everybody
 say -v Anna -o "$T/de.wav" --data-format=LEI16@16000 "Guten Morgen zusammen. Fangen wir mit dem neuen Release an und reden dann über den Kunden."
 say -v Yuna -o "$T/ko.wav" --data-format=LEI16@16000 "안녕하세요 여러분. 먼저 이번 출시에 대해 이야기하고 그 다음에 고객에 대해 이야기합시다."
 for l in en de ko; do echo "$l:"; "$BIN" --which-language "$T/$l.wav" en-US de-DE ko-KR 2>&1; done | tee build/logs/languages.txt
+BEGAN=$SECONDS
 echo "=== a German call on a Mac that usually hears English"
 say -v Anna -o "$T/de2.wav" --data-format=LEI16@16000 "Guten Morgen zusammen. Fangen wir mit dem neuen Release an und reden dann über den Kunden in Hamburg. Der Import ist für große Dateien immer noch zu langsam, und die Dokumentation fehlt auch noch. Ich kümmere mich diese Woche darum und schicke euch am Freitag eine Zusammenfassung."
 "$BIN" --transcribe - "$T/de2.wav" en-US,de-DE,ko-KR 2>&1 | tee build/logs/speech-german.txt; check build/logs/speech-german.txt "Guten Morgen" "Dokumentation" "Freitag"
@@ -72,6 +73,7 @@ if [ "${CI:-}" = true ]; then # needs the permissions from ci-capture-test.sh
   pgrep -x LocalNoteTaker >/dev/null && { echo "✗ the app didn't quit"; bad=1; pkill -x LocalNoteTaker; }
   cat "$HOME/Meeting Notes/"*.md | tee build/logs/speech-live.txt
   check build/logs/speech-live.txt "start with the release" "Hamburg" "documentation" "on Friday" "Speaker 1" "Speaker 2"
-  log show --last 3m --predicate 'subsystem == "com.localnotetaker.app"' --style compact 2>&1 | tee build/logs/speech-live.log | tail -15
+  log show --last $((SECONDS - BEGAN))s --predicate 'subsystem == "com.localnotetaker.app"' --style compact 2>&1 | tee build/logs/speech-live.log | tail -15
+  grep "recognizer hangs" build/logs/speech-live.log && { echo "✗ stopping takes too long"; bad=1; } # a track without any sound
 fi
 exit $bad

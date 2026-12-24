@@ -188,6 +188,11 @@ final class TrackPipe: @unchecked Sendable {
 
     /// Like `finish`, but gives up on a recognizer that has gone silent: a failed one may never answer.
     private func finish(_ r: any Recognizer) async -> Bool {
+        // One that never got any audio doesn't answer at all. That's normal: the Mac may not have played a sound.
+        if await onQueue({ self.fed == 0 }) {
+            Task { await r.cancel() }
+            return true
+        }
         let result = OSAllocatedUnfairLock<Bool?>(initialState: nil)
         Task {
             let ok = await r.finish()

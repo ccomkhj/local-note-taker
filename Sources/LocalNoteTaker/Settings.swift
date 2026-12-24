@@ -16,10 +16,16 @@ final class Settings: ObservableObject {
     @Published var folder: URL { didSet { d.set(folder.path, forKey: "folder") } }
     @Published var vocabulary: String { didSet { d.set(vocabulary, forKey: "vocabulary") } }
     @Published var stopWhenCallEnds: Bool { didSet { d.set(stopWhenCallEnds, forKey: "stopWhenCallEnds") } }
+    @Published var offerOnCall: Bool { didSet { d.set(offerOnCall, forKey: "offerOnCall") } }
     @Published var openWhenDone: Bool { didSet { d.set(openWhenDone, forKey: "openWhenDone") } }
     @Published var copyWhenDone: Bool { didSet { d.set(copyWhenDone, forKey: "copyWhenDone") } }
     @Published var showPanel: Bool { didSet { d.set(showPanel, forKey: "showPanel") } }
     @Published var playSounds: Bool { didSet { d.set(playSounds, forKey: "playSounds") } }
+    @Published var reportWhenDone: Bool { didSet { d.set(reportWhenDone, forKey: "reportWhenDone"); if reportWhenDone { agreedToReports = true } } }
+    /// What writes the reports: gets template and transcript on its input, answers with the report.
+    @Published var reportCommand: String { didSet { d.set(reportCommand, forKey: "reportCommand") } }
+    /// Whether the user knows that a report means sending the transcript to Claude.
+    @Published var agreedToReports: Bool { didSet { d.set(agreedToReports, forKey: "agreedToReports") } }
     @Published var didSetUp: Bool { didSet { d.set(didSetUp, forKey: "didSetUp") } }
 
     var displayName: String {
@@ -41,10 +47,14 @@ final class Settings: ObservableObject {
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Meeting Notes", isDirectory: true)
         vocabulary = d.string(forKey: "vocabulary") ?? ""
         stopWhenCallEnds = d.object(forKey: "stopWhenCallEnds") as? Bool ?? true
+        offerOnCall = d.object(forKey: "offerOnCall") as? Bool ?? true
         openWhenDone = d.object(forKey: "openWhenDone") as? Bool ?? true
         copyWhenDone = d.bool(forKey: "copyWhenDone")
         showPanel = d.object(forKey: "showPanel") as? Bool ?? true
         playSounds = d.object(forKey: "playSounds") as? Bool ?? true
+        reportWhenDone = d.bool(forKey: "reportWhenDone")
+        reportCommand = d.string(forKey: "reportCommand") ?? Report.standardCommand
+        agreedToReports = d.bool(forKey: "agreedToReports")
         didSetUp = d.bool(forKey: "didSetUp")
     }
 

@@ -8,7 +8,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/LocalNoteTaker" "$APP/Contents/MacOS/"
 cp Resources/Info.plist "$APP/Contents/"
-cp Resources/AppIcon.icns Resources/VoiceModel.bin "$APP/Contents/Resources/"
+cp Resources/AppIcon.icns Resources/VoiceModel.bin "Resources/Report template.md" "$APP/Contents/Resources/"
 
 # With a developer certificate macOS remembers the app's permissions across updates. Without one ("-") it asks again
 # after each rebuild.

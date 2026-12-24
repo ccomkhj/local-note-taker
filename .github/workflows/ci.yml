@@ -42,6 +42,7 @@ jobs:
           set -o pipefail
           python3 -m venv build/venv && build/venv/bin/pip install -q pyarrow
           build/venv/bin/python scripts/benchmark.py ES2004a IS1009a TS3003a EN2002a --minutes 10 | tee build/logs/benchmark.txt
+          build/venv/bin/python scripts/benchmark.py ES2004a IS1009a TS3003a EN2002a --minutes 10 --room | tee -a build/logs/benchmark.txt
       - name: Draw the windows
         if: ${{ !cancelled() }}
         run: |

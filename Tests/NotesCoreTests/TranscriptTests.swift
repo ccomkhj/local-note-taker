@@ -264,7 +264,7 @@ func text(_ w: [Word]) -> String { w.map(\.text).joined().trimmingCharacters(in:
         u.id = UUID(); u.exportedFile = nil
         u = try s.export(u); u = try s.export(u); t = try s.export(t)
         #expect(files(s).count == 2)
-        #expect(s.delete(u) != nil)
+        #expect(s.delete(u).count == 1)
         #expect(s.loadAll().map(\.id) == [t.id])
     }
 }

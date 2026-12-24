@@ -54,13 +54,22 @@ sleep 4
 shot 4-clicked-stop
 check "the Stop button works" "[ $(notes) = 2 ]"
 
+# Letting go of the modifiers before the second key.
+/tmp/press early 40 17
+sleep 6
+check "the second key counts without the modifiers" "osascript -e 'tell application \"System Events\" to exists window \"Live transcript\" of process \"LocalNoteTaker\"' | grep -q true"
+shot 5-early
+/tmp/press early 40 17
+sleep 4
+check "and stops again" "[ $(notes) = 3 ]"
+
 # Killed mid-recording: the note must survive.
 /tmp/press chord 40 17
 sleep 15
 pkill -9 -x LocalNoteTaker; sleep 1
 open "$APP" --args --scripted-speech
 sleep 4
-check "a crash doesn't lose the note" "[ $(notes) = 3 ]"
+check "a crash doesn't lose the note" "[ $(notes) = 4 ]"
 touch /tmp/quiet; kill $PLAYER 2>/dev/null
 osascript -e "tell application id \"$ID\" to quit" || true
 sleep 2

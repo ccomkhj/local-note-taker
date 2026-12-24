@@ -6,6 +6,9 @@ struct LivePanel: View {
     @ObservedObject var model: AppModel
     @ObservedObject var recorder: Recorder
     @ObservedObject var settings: Settings
+    var hide: () -> Void = {}
+    /// Scrolled up to read something: stay there until scrolled back down.
+    @State private var isReadingBack = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -48,15 +51,19 @@ struct LivePanel: View {
             .buttonStyle(.borderedProminent).tint(.red).controlSize(.small)
             .disabled(recorder.state == .finishing)
             .help("Stop and save (\(settings.shortcut.display))")
+            Button(action: hide) { Image(systemName: "eye.slash").font(.system(size: 11)) }
+                .buttonStyle(.plain).foregroundStyle(.secondary)
+                .help("Hide this window, for example while you share your screen. The notes go on; the menu bar brings it back.")
+                .accessibilityLabel("Hide")
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
     }
 
     private func callEnded(_ s: Int) -> some View {
         HStack {
-            Text("The call seems to be over. Stopping in \(s) s.").font(.callout)
+            Text(recorder.stopReason == .callEnded ? "The call seems to be over. Stopping in \(s) s." : "Nobody has talked for a while. Stopping in \(s) s.").font(.callout)
             Spacer()
-            Button("Keep going") { recorder.continueAfterCall() }.controlSize(.small)
+            Button("Keep going") { recorder.keepRecording() }.controlSize(.small)
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
         .background(Color.orange.opacity(0.15))
@@ -84,8 +91,15 @@ struct LivePanel: View {
                 .padding(12)
             }
             .defaultScrollAnchor(.bottom)
-            .onChange(of: recorder.partial) { scroll.scrollTo("end", anchor: .bottom) }
-            .onChange(of: recorder.transcript?.lines.last?.text) { scroll.scrollTo("end", anchor: .bottom) }
+            .onScrollPhaseChange { old, new, context in
+                if new == .interacting { isReadingBack = true }
+                if new == .idle, old != .animating {
+                    let g = context.geometry
+                    isReadingBack = g.contentOffset.y + g.containerSize.height < g.contentSize.height - 30
+                }
+            }
+            .onChange(of: recorder.partial) { if !isReadingBack { scroll.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: recorder.transcript?.lines.last?.text) { if !isReadingBack { scroll.scrollTo("end", anchor: .bottom) } }
         }
     }
 }
@@ -165,6 +179,9 @@ struct NoticeBar: View {
                 Text("Can't hear you. Allow the **Microphone** for Local Note Taker, or connect one.")
                 Spacer()
                 Button("Open Settings") { Permissions.openSettings(systemAudio: false) }.controlSize(.small)
+            case .silentMicrophone:
+                Text("Your microphone is completely silent. Is it switched off, or is another one chosen?")
+                Spacer()
             case .downloading(let p):
                 Text("Getting the language from Apple, once. Nothing you say is lost.")
                 Spacer()
@@ -180,5 +197,28 @@ struct NoticeBar: View {
         .font(.callout)
         .padding(.horizontal, 12).padding(.vertical, 7)
         .background(Color.yellow.opacity(0.18))
+    }
+}
+
+/// Appears when a call starts and nobody is taking notes.
+struct OfferView: View {
+    var app: String
+    var shortcut: String
+    var take: () -> Void
+    var dismiss: () -> Void
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "waveform").font(.system(size: 18)).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(app) is on a call").fontWeight(.semibold)
+                Text("Take notes? \(shortcut)").font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button("Not Now", action: dismiss)
+            Button("Take Notes", action: take).buttonStyle(.borderedProminent)
+        }
+        .padding(14).frame(width: 390)
+        .background(.regularMaterial)
+        .ignoresSafeArea()
     }
 }

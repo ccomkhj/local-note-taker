@@ -6,7 +6,9 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var settings: Settings
+    var height: CGFloat = 640
     @State private var mics: [(uid: String, name: String)] = []
+    @State private var editingTemplate = false
 
     var body: some View {
         Form {
@@ -23,12 +25,13 @@ struct SettingsView: View {
                     Text("Same as the system").tag(String?.none)
                     ForEach(mics, id: \.uid) { Text($0.name).tag(String?.some($0.uid)) }
                 }
+                Toggle("Offer to take notes when a call starts", isOn: $settings.offerOnCall)
                 Toggle("Open at login", isOn: .init(get: { settings.opensAtLogin }, set: { settings.opensAtLogin = $0 }))
             }
             Section("While taking notes") {
                 Toggle("Show the live transcript", isOn: $settings.showPanel)
                 Toggle("Play a sound at start and stop", isOn: $settings.playSounds)
-                Toggle("Stop when the call ends", isOn: $settings.stopWhenCallEnds)
+                Toggle("Stop when the call ends, or after 20 minutes of silence", isOn: $settings.stopWhenCallEnds)
             }
             Section("Finished notes") {
                 LabeledContent("Folder") {
@@ -39,6 +42,15 @@ struct SettingsView: View {
                 }
                 Toggle("Open the note when done", isOn: $settings.openWhenDone)
                 Toggle("Copy the transcript when done", isOn: $settings.copyWhenDone)
+            }
+            Section {
+                Toggle("Write one after every recording", isOn: $settings.reportWhenDone)
+                LabeledContent("Template") { Button("Edit…") { editingTemplate = true } }
+                TextField("Command", text: $settings.reportCommand, prompt: Text(Report.standardCommand), axis: .vertical).lineLimit(1...3)
+                    .onSubmit { if settings.reportCommand.trimmingCharacters(in: .whitespaces).isEmpty { settings.reportCommand = Report.standardCommand } }
+            } header: { Text("Reports by Claude") } footer: {
+                Text("Claude Code on this Mac gets the template and the transcript, never audio, and writes the report with your own account. The transcript leaves this Mac for that. With the standard command Claude can't use any tools or see your files.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             Section {
                 TextField("Your name", text: $settings.myName)
@@ -61,8 +73,9 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 640)
+        .frame(width: 520, height: height)
         .onAppear { mics = AudioObjectID.inputs }
+        .sheet(isPresented: $editingTemplate) { TemplateEditor(model: model) { editingTemplate = false } }
     }
 
     private func chooseFolder() {

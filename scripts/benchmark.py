@@ -3,6 +3,7 @@
 those are given to the right person. Run on a Mac with Apple silicon, after scripts/build-app.sh:
 
     scripts/benchmark.py ES2004a IS1009a TS3003a --minutes 10
+    scripts/benchmark.py ES2004a --room       one microphone on the table instead of headsets, as in an office meeting
 """
 import argparse, collections, difflib, glob, itertools, os, re, subprocess, time, urllib.request, wave, zipfile
 import xml.etree.ElementTree as ET
@@ -12,6 +13,7 @@ APP = "build/Local Note Taker.app/Contents/MacOS/LocalNoteTaker"
 p = argparse.ArgumentParser()
 p.add_argument("meetings", nargs="+")
 p.add_argument("--minutes", type=float, default=10)
+p.add_argument("--room", action="store_true")
 p.add_argument("--cache", default="build/ami")
 a = p.parse_args()
 os.makedirs(a.cache, exist_ok=True)
@@ -29,20 +31,21 @@ def get(url, path, waits=(0, 5, 15, 30, 60)):
 
 
 # The same recordings on Hugging Face, several to a file, for when the university's server is down.
-MIRROR = "https://huggingface.co/datasets/diarizers-community/ami/resolve/main/ihm/test-{:05d}-of-00003.parquet"
+MIRROR = "https://huggingface.co/datasets/diarizers-community/ami/resolve/main/{}/test-{:05d}-of-00003.parquet"
 MIRRORED = [["EN2002b", "TS3003a", "ES2004c", "ES2004b", "TS3003b", "IS1009a"], ["IS1009d", "IS1009b", "EN2002d", "TS3003c", "ES2004d"],
             ["TS3003d", "ES2004a", "EN2002c", "IS1009c", "EN2002a"]]
 
 
 def audio(m):
-    path = f"{a.cache}/{m}.wav"
-    try: return get(f"{BASE}/AMICorpusMirror//amicorpus/{m}/audio/{m}.Mix-Headset.wav", path, (0, 5))
+    kind, folder = ("sdm", "Array1-01") if a.room else ("ihm", "Mix-Headset")
+    path = f"{a.cache}/{m}-{kind}.wav"
+    try: return get(f"{BASE}/AMICorpusMirror//amicorpus/{m}/audio/{m}.{folder}.wav", path, (0, 5))
     except SystemExit:
         n = next((i for i, names in enumerate(MIRRORED) if m in names), None)
         if n is None: raise
     import pyarrow.parquet as pq  # pip install pyarrow
-    for r in pq.read_table(get(MIRROR.format(n), f"{a.cache}/{n}.parquet"), columns=["audio"])["audio"].to_pylist():
-        with open(f"{a.cache}/{r['path'].split('.')[0]}.wav", "wb") as f: f.write(r["bytes"])
+    for r in pq.read_table(get(MIRROR.format(kind, n), f"{a.cache}/{kind}{n}.parquet"), columns=["audio"])["audio"].to_pylist():
+        with open(f"{a.cache}/{r['path'].split('.')[0]}-{kind}.wav", "wb") as f: f.write(r["bytes"])
     return path
 
 
@@ -65,11 +68,11 @@ for m in a.meetings:
                 if t < a.minutes * 60: ref.append((t, norm(e.text), who))
     ref.sort()
     t0 = time.time()
-    out = subprocess.run([APP, "--transcribe", "-", cut, "en-US"], capture_output=True, text=True, env={**os.environ, "LNT_DEBUG": "1"})
+    out = subprocess.run([APP, "--transcribe", *([cut, "-"] if a.room else ["-", cut]), "en-US"], capture_output=True, text=True, env={**os.environ, "LNT_DEBUG": "1"})
     if out.returncode: raise SystemExit(f"{m}: the app failed: {out.stdout[-500:]} {out.stderr[-2000:]}")
     out = out.stdout
     os.makedirs("build/logs", exist_ok=True)
-    with open(f"build/logs/{m}.md", "w") as f: f.write(out)
+    with open(f"build/logs/{m}{'-room' if a.room else ''}.md", "w") as f: f.write(out)
     took = time.time() - t0
     hyp, who = [], None
     for line in out.splitlines():
@@ -82,7 +85,7 @@ for m in a.meetings:
     pad = R + [None] * max(0, len(H) - len(R))
     best = max(sum(pairs[(r, h)] for r, h in zip(x, H)) for x in itertools.permutations(pad, len(H))) if len(pad) < 9 else 0
     n = sum(pairs.values())
-    print(f"{m}: {len({r[2] for r in ref})} people, found {len({h[1] for h in hyp})}; {len(ref)} words spoken, {len(hyp)} written, "
+    print(f"{m}{' (room)' if a.room else ''}: {len({r[2] for r in ref})} people, found {len({h[1] for h in hyp})}; {len(ref)} words spoken, {len(hyp)} written, "
           f"{n / max(1, len(ref)):.0%} matched; right speaker {best / max(1, n):.1%}; {took:.0f} s for {a.minutes:.0f} min", flush=True)
     # Where words go missing: long runs that weren't matched point to lost audio, scattered ones to the recognizer.
     hit = {b.a + i for b in blocks for i in range(b.size)}

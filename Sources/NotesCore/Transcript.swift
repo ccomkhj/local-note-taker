@@ -115,6 +115,9 @@ public struct Transcript: Codable, Identifiable, Equatable, Sendable {
     public var hasCustomTitle = false
     /// Name of the exported Markdown file, once written.
     public var exportedFile: String?
+    /// The report another program wrote about this transcript, and the name of its Markdown file.
+    public var report: String?
+    public var reportFile: String?
 
     public init(id: UUID = UUID(), title: String, startedAt: Date, app: String? = nil, locale: String) {
         self.id = id

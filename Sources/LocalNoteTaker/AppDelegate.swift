@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var panel: NSPanel?
     private var windows: [String: NSWindow] = [:]
     private var watching: Set<AnyCancellable> = []
+    private var offer: NSPanel?
+    private var isArmed = false
     private var recorder: Recorder { model.recorder }
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -35,7 +37,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         recorder.$notice.removeDuplicates().sink { [weak self] n in
             if case .failed(let s) = n, self?.recorder.state != .recording { self?.model.error = s; self?.showLibrary() }
         }.store(in: &watching)
-        if model.settings.didSetUp { model.applyShortcut(model.settings.shortcut) } else { showSetup() }
+        model.hotKeys.onArm = { [weak self] on in
+            guard let self else { return }
+            isArmed = on
+            updateIcon(recorder.state, recorder.elapsed)
+        }
+        // An update may have cost the app its permissions. Better to ask now than when the next call has begun.
+        if model.settings.didSetUp, Permissions.microphone != .unknown { model.applyShortcut(model.settings.shortcut) } else { showSetup() }
+        // Closing the lid ends the note: whatever is said after waking up belongs to something else.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.recorder.state == .starting || self.recorder.state == .recording else { return }
+                self.recorder.toggle()
+            }
+        }
+        lookForCalls()
         if let seconds = DevTools.noteSeconds { takeNote(for: seconds) }
     }
 
@@ -45,10 +61,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             recorder.toggle()
             try? await Task.sleep(for: .seconds(seconds))
             recorder.toggle()
-            while recorder.isActive { try? await Task.sleep(for: .milliseconds(100)) }
+            while recorder.isActive || !model.writing.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
             try? await Task.sleep(for: .seconds(5)) // long enough to look at the note
             NSApp.terminate(nil)
         }
+    }
+
+    /// Offers to take notes once per call, for those who forget.
+    private func lookForCalls() {
+        Task { [weak self] in
+            var seen = 0, handled = false
+            while true {
+                try? await Task.sleep(for: .seconds(4))
+                guard let self else { return }
+                guard model.settings.offerOnCall, model.settings.didSetUp else { continue }
+                let app = await Task.detached(priority: .utility) { CallApps.current(knownOnly: true) }.value
+                seen = app == nil ? 0 : seen + 1
+                if app == nil { handled = false; closeOffer() }
+                if recorder.isActive { handled = true; closeOffer() } // also when you stop before the call is over
+                // Two looks in a row: apps try out the microphone for a moment.
+                if let app, seen >= 2, !handled { handled = true; showOffer(app) }
+            }
+        }
+    }
+
+    private func showOffer(_ app: String) {
+        closeOffer()
+        let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 390, height: 66), styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView], backing: .buffered, defer: false)
+        p.titleVisibility = .hidden
+        p.titlebarAppearsTransparent = true
+        p.level = .floating
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        p.hidesOnDeactivate = false
+        p.isReleasedWhenClosed = false
+        p.title = "Take notes?"
+        let host = NSHostingView(rootView: OfferView(app: app, shortcut: model.settings.shortcut.display, take: { [weak self] in
+            self?.closeOffer()
+            if self?.recorder.state == .idle { self?.recorder.toggle() }
+        }, dismiss: { [weak self] in self?.closeOffer() }))
+        p.contentView = host
+        p.setContentSize(host.fittingSize)
+        if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.maxX - p.frame.width - 16, y: s.maxY - p.frame.height - 16)) }
+        p.orderFrontRegardless()
+        offer = p
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(25))
+            if self?.offer === p { self?.closeOffer() }
+        }
+    }
+    private func closeOffer() {
+        offer?.orderOut(nil)
+        offer = nil
     }
 
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -95,7 +158,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         } else {
             image?.isTemplate = true
             b.image = image
-            b.title = ""
+            // Halfway through the shortcut: show what's still to be pressed.
+            b.title = isArmed ? " " + (model.settings.shortcut.labels.last ?? "") + "?" : ""
         }
     }
 
@@ -112,7 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             p.isReleasedWhenClosed = false
             p.isMovableByWindowBackground = true
             p.title = "Live transcript"
-            p.contentView = NSHostingView(rootView: LivePanel(model: model, recorder: recorder, settings: model.settings))
+            p.contentView = NSHostingView(rootView: LivePanel(model: model, recorder: recorder, settings: model.settings) { [weak self] in self?.panel?.orderOut(nil) })
             if !p.setFrameUsingName("LivePanel"), let s = NSScreen.main?.visibleFrame {
                 p.setFrameOrigin(NSPoint(x: s.maxX - p.frame.width - 16, y: s.maxY - p.frame.height - 16))
             }
@@ -179,7 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         toggle.isEnabled = recorder.state != .finishing
         toggle.badge = NSMenuItemBadge(string: model.settings.shortcut.display)
         menu.addItem(toggle)
-        if active { menu.addItem(item("Show Live Transcript", #selector(showLive))) }
+        if active { menu.addItem(item(panel?.isVisible == true ? "Hide Live Transcript" : "Show Live Transcript", #selector(showLive))) }
         menu.addItem(.separator())
         if !model.notes.isEmpty {
             menu.addItem(.sectionHeader(title: "Recent"))
@@ -204,7 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     @objc private func toggleRecording() { recorder.toggle() }
-    @objc private func showLive() { showPanel() }
+    @objc private func showLive() { if panel?.isVisible == true { panel?.orderOut(nil) } else { showPanel() } }
     @objc private func openNote(_ i: NSMenuItem) {
         model.selection = i.representedObject as? UUID
         showLibrary()

@@ -41,20 +41,54 @@ public final class NoteStore {
         try Data(t.markdown().utf8).write(to: exportFolder.appendingPathComponent(t.exportedFile!), options: .atomic)
         if let old, old != t.exportedFile {
             try? FileManager.default.removeItem(at: exportFolder.appendingPathComponent(old))
+            // The report keeps the note's name. It's moved and not written again: people work on in that file.
+            if let r = t.reportFile {
+                let name = freeName(NoteStore.reportName(t.exportedFile!))
+                if (try? FileManager.default.moveItem(at: exportFolder.appendingPathComponent(r), to: exportFolder.appendingPathComponent(name))) != nil { t.reportFile = name }
+            }
         }
         try save(t)
         return t
     }
 
-    /// Removes the app's copy and returns the Markdown file, if any, for the caller to move to the Trash.
-    public func delete(_ t: Transcript) -> URL? {
+    /// Writes the report next to the note, over the previous one.
+    public func export(report: String, for t: Transcript) throws -> Transcript {
+        var t = t
+        t.report = report
+        try save(t) // safe in the app first
+        if t.exportedFile == nil { t = try export(t) }
+        let name = t.reportFile ?? freeName(NoteStore.reportName(t.exportedFile!))
+        try Data(report.utf8).write(to: exportFolder.appendingPathComponent(name), options: .atomic)
+        t.reportFile = name
+        try save(t)
+        return t
+    }
+
+    /// The report as it is now, including changes made to the file with another app.
+    public func report(of t: Transcript) -> String? {
+        reportURL(t).flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? t.report
+    }
+
+    /// Removes the app's copy and returns the Markdown files there are, for the caller to move to the Trash.
+    public func delete(_ t: Transcript) -> [URL] {
         try? FileManager.default.removeItem(at: file(t.id))
-        guard let f = t.exportedFile else { return nil }
-        let u = exportFolder.appendingPathComponent(f)
-        return FileManager.default.fileExists(atPath: u.path) ? u : nil
+        return [exportURL(t), reportURL(t)].compactMap { $0 }.filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     public func exportURL(_ t: Transcript) -> URL? { t.exportedFile.map { exportFolder.appendingPathComponent($0) } }
+    public func reportURL(_ t: Transcript) -> URL? { t.reportFile.map { exportFolder.appendingPathComponent($0) } }
+    private static func reportName(_ note: String) -> String { note.dropLast(3) + " - Report.md" }
+
+    // MARK: The report's template
+
+    public var templateFile: URL { dataFolder.appendingPathComponent("Report template.md") }
+
+    /// The person's own template; made from the standard one the first time.
+    public func template(standard: String) throws -> String {
+        if let s = try? String(contentsOf: templateFile, encoding: .utf8), !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return s }
+        try standard.write(to: templateFile, atomically: true, encoding: .utf8)
+        return standard
+    }
 
     static func fileName(for t: Transcript) -> String {
         let f = DateFormatter()

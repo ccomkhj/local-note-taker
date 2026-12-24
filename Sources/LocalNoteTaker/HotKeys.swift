@@ -8,6 +8,8 @@ import NotesCore
 @MainActor
 final class HotKeys {
     var onFire: () -> Void = {}
+    /// The first of two keys was pressed (true), or the wait for the second is over (false).
+    var onArm: (Bool) -> Void = { _ in }
     private var shortcut: Shortcut?
     private var sequence = ShortcutSequence(keyCount: 1)
     private var refs: [Int: EventHotKeyRef] = [:]
@@ -21,7 +23,7 @@ final class HotKeys {
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
                               MemoryLayout<EventHotKeyID>.size, nil, &id)
             let me = Unmanaged<HotKeys>.fromOpaque(context!).takeUnretainedValue()
-            MainActor.assumeIsolated { me.pressed(Int(id.id)) }
+            MainActor.assumeIsolated { me.pressed(Int(id.id) % 100) }
             return noErr
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
     }
@@ -34,16 +36,25 @@ final class HotKeys {
         shortcut = s
         guard let s, s.isUsable else { return s == nil }
         sequence = ShortcutSequence(keyCount: s.keys.count)
-        return register(0)
+        return register(0, s.modifiers.rawValue)
     }
 
-    private func register(_ i: Int) -> Bool {
-        guard let s = shortcut, s.keys.indices.contains(i), refs[i] == nil else { return refs[i] != nil }
+    /// The second key also counts when the modifiers were let go of first, all or some of them; else it would be typed
+    /// into whatever you're working on.
+    private func registerSecond() {
+        guard let s = shortcut else { return }
+        let all = s.modifiers.rawValue
+        for (n, bits) in (0...all).filter({ $0 & all == $0 }).enumerated() { _ = register(1 + 100 * n, bits) }
+    }
+
+    private func register(_ id: Int, _ modifiers: UInt32) -> Bool {
+        let i = id % 100
+        guard let s = shortcut, s.keys.indices.contains(i), refs[id] == nil else { return refs[id] != nil }
         var ref: EventHotKeyRef?
-        let err = RegisterEventHotKey(s.keys[i], s.modifiers.rawValue, EventHotKeyID(signature: 0x4C4E_5430, id: UInt32(i)),
+        let err = RegisterEventHotKey(s.keys[i], modifiers, EventHotKeyID(signature: 0x4C4E_5430, id: UInt32(id)),
                                       GetApplicationEventTarget(), 0, &ref)
         guard err == noErr, let ref else { return false }
-        refs[i] = ref
+        refs[id] = ref
         return true
     }
 
@@ -60,7 +71,9 @@ final class HotKeys {
             finish()
             onFire()
         case .arm:
-            if !twice { _ = register(1) }
+            // "K K": the full combination is taken by the first key already.
+            if !twice { registerSecond() }
+            onArm(true)
             disarm?.cancel()
             disarm = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(ShortcutSequence.timeout))
@@ -73,6 +86,7 @@ final class HotKeys {
     private func finish() {
         disarm?.cancel()
         disarm = nil
-        if (shortcut?.keys.count ?? 0) > 1 { unregister(1) }
+        for i in Array(refs.keys) where i % 100 == 1 { unregister(i) }
+        onArm(false)
     }
 }

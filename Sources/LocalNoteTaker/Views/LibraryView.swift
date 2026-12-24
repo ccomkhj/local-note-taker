@@ -14,7 +14,7 @@ struct LibraryView: View {
         guard !q.isEmpty else { return model.notes }
         return model.notes.filter { t in
             t.title.localizedStandardContains(q) || t.speakers.contains { $0.name.localizedStandardContains(q) }
-                || t.lines.contains { $0.text.localizedStandardContains(q) }
+                || t.lines.contains { $0.text.localizedStandardContains(q) } || t.report?.localizedStandardContains(q) == true
         }
     }
 
@@ -113,14 +113,31 @@ struct NoteView: View {
     @State private var title = ""
     @State private var copied = false
     @State private var editing: UUID?
+    @State private var showsReport = false
+    @State private var report: String?
+    @State private var asking = false
     @FocusState private var titleFocused: Bool
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 header
-                ForEach(note.lines) { line in
-                    LineView(model: model, note: note, line: line, highlight: highlight, isEditing: .init(get: { editing == line.id }, set: { editing = $0 ? line.id : nil }))
+                if report != nil || isWriting {
+                    Picker("", selection: $showsReport) { Text("Report").tag(true); Text("Transcript").tag(false) }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
+                }
+                if showsReport {
+                    if isWriting {
+                        HStack(spacing: 10) {
+                            ProgressView().controlSize(.small)
+                            Text("Claude is writing the report…").foregroundStyle(.secondary)
+                            Button("Cancel") { model.writing[note.id]?.cancel() }.controlSize(.small)
+                        }
+                    } else if let report { ReportView(text: report) }
+                } else {
+                    ForEach(note.lines) { line in
+                        LineView(model: model, note: note, line: line, highlight: highlight, isEditing: .init(get: { editing == line.id }, set: { editing = $0 ? line.id : nil }))
+                    }
                 }
             }
             .padding(.horizontal, 28).padding(.vertical, 20)
@@ -130,15 +147,35 @@ struct NoteView: View {
         .background(.background)
         .toolbar {
             ToolbarItemGroup {
+                Button { if model.settings.agreedToReports, report == nil { write() } else { asking = true } } label: { Label("Write Report", systemImage: "text.badge.star") }
+                    .disabled(isWriting).keyboardShortcut("r").help(report == nil ? "Have Claude write a report (⌘R)" : "Write the report again (⌘R)")
                 Button { copy() } label: { Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") }
-                    .keyboardShortcut("c", modifiers: [.command, .shift]).help("Copy the whole transcript (⇧⌘C)")
-                Button { model.revealInFinder(note) } label: { Label("Show in Finder", systemImage: "folder") }.help("Show the Markdown file")
-                ShareLink(item: note.plainText)
+                    .keyboardShortcut("c", modifiers: [.command, .shift]).help(shown == nil ? "Copy the whole transcript (⇧⌘C)" : "Copy the report (⇧⌘C)")
+                Button { model.revealInFinder(note, report: shown != nil) } label: { Label("Show in Finder", systemImage: "folder") }.help("Show the Markdown file")
+                ShareLink(item: shown ?? note.plainText)
                 Button(role: .destructive, action: delete) { Label("Delete", systemImage: "trash") }.help("Move to Trash")
             }
         }
-        .onAppear { title = note.title }
+        .onAppear { title = note.title; load(); showsReport = report != nil }
         .onChange(of: note.title) { title = note.title }
+        .onChange(of: note.report) { load() }
+        .onChange(of: isWriting) { if !isWriting, report == nil { showsReport = false } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in load() } // edited in another app?
+        .confirmationDialog(report == nil ? "Let Claude write the report?" : "Write the report again?", isPresented: $asking) {
+            Button("Write Report") { model.settings.agreedToReports = true; write() }
+        } message: {
+            Text(report == nil ? "The transcript goes to Claude, through Claude Code on this Mac and with your own account. Audio never does. You can change the instructions in Settings."
+                 : "The new one replaces the current report, including changes you made to it.")
+        }
+    }
+
+    private var isWriting: Bool { model.writing[note.id] != nil }
+    /// The report, when that's what is on screen.
+    private var shown: String? { showsReport ? report : nil }
+    private func load() { report = model.store.report(of: note) }
+    private func write() {
+        showsReport = true
+        model.writeReport(note.id)
     }
 
     private var header: some View {
@@ -160,7 +197,7 @@ struct NoteView: View {
     }
 
     private func copy() {
-        model.copy(note)
+        model.copy(note, report: shown)
         copied = true
         Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
     }

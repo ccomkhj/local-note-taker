@@ -85,7 +85,37 @@ import Testing
         }
         #expect(live(20, []).lines.map(\.speaker) == ["s1", "s2"])
         #expect(live(3, []).lines.allSatisfy { $0.speaker == Speaker.meID }) // too little to be sure it's somebody else
-        #expect(live(20, words("hello", at: 6).map { .init($0, "s1") }).lines.map(\.speaker) == [Speaker.meID, "s1"])
+        // With somebody on the Mac as well, everybody keeps their own name.
+        let hello = words("hello", at: 6).map { TurnBuilder.Tagged($0, "s1") }
+        #expect(live(20, hello).lines.map(\.speaker) == ["r1", "r2", "s1"])
+        #expect(live(20, hello).speakers.map(\.name) == ["Speaker 1", "Speaker 2", "Speaker 3"])
+        #expect(live(3, hello).lines.map(\.speaker) == [Speaker.meID, "s1"])
+    }
+    /// Three people around a laptop, and one who has joined by video or is heard in a clip.
+    @Test func roomWithSomebodyOnTheMac() {
+        let all = Separation().talk([(0, 30), (1, 25), (3, 20), (2, 25), (0, 20)], people: 4)
+        // The same voices on two tracks: 3 is on the Mac, the others in the room.
+        func track(_ keep: (Int) -> Bool) -> (SpeakerSeparator, [Word]) {
+            let s = Separation().talk([(0, 30), (1, 25), (3, 20), (2, 25), (0, 20)], people: 4).0
+            let w = zip(all.1, all.2).filter { keep($0.1) }.map(\.0)
+            s.keepWindows { a, b in w.contains { $0.start < b && $0.end > a } }
+            return (s, w)
+        }
+        let (rs, rw) = track { $0 != 3 }, (ms, mw) = track { $0 == 3 }
+        var t = empty(), book = VoiceBook()
+        #expect(Assembler.assemble(&t, .init(mic: rw, system: mw, micSeparator: rs, systemSeparator: ms), voices: book, myName: "Kim") == nil) // nobody's voice is learned as yours
+        #expect(t.lines.map(\.speaker) == ["r1", "r2", "s1", "r3", "r1"])
+        #expect(Set(t.speakers.map(\.name)) == ["Speaker 1", "Speaker 2", "Speaker 3", "Speaker 4"])
+        // Once your voice is known, you are you.
+        book.learn(name: "Kim", isMe: true, speaker: t.speaker("r2")!, transcript: t.id)
+        var u = empty()
+        Assembler.assemble(&u, .init(mic: rw, system: mw, micSeparator: rs, systemSeparator: ms), voices: book, myName: "Kim")
+        #expect(u.lines.map(\.speaker) == ["r1", Speaker.meID, "s1", "r3", "r1"])
+        // Alone at the microphone, nothing changes.
+        let (os, ow) = track { $0 == 0 }
+        var v = empty()
+        #expect(Assembler.assemble(&v, .init(mic: ow, system: mw, micSeparator: os, systemSeparator: ms), voices: VoiceBook(), myName: "Kim")?.isMe == true)
+        #expect(v.lines.map { v.name(of: $0.speaker) } == ["Kim", "Speaker 1", "Kim"])
     }
     func empty() -> Transcript { Transcript(title: "", startedAt: Date(), app: "Zoom", locale: "en") }
 

@@ -104,12 +104,16 @@ enum DevTools {
         let m = scratchModel()
         for t in Samples.notes() { m.addSample(t) }
         m.selection = m.notes.first?.id
+        let plain = m.notes.last?.id
         m.recorder.showSample(Samples.live())
         let views: [(String, NSSize, AnyView)] = [
             ("library", NSSize(width: 980, height: 680), AnyView(LibraryView(model: m, recorder: m.recorder, settings: m.settings))),
+            ("note", NSSize(width: 980, height: 680), AnyView(NoteView(model: m, note: m.note(plain)!, delete: {}))),
+            ("offer", NSSize(width: 390, height: 66), AnyView(OfferView(app: "Zoom", shortcut: m.settings.shortcut.display, take: {}, dismiss: {}))),
+            ("template", NSSize(width: 640, height: 560), AnyView(TemplateEditor(model: m) {})),
             ("live", NSSize(width: 370, height: 340), AnyView(LivePanel(model: m, recorder: m.recorder, settings: m.settings))),
             ("setup", NSSize(width: 600, height: 560), AnyView(SetupView(model: m, settings: m.settings) {})),
-            ("settings", NSSize(width: 520, height: 640), AnyView(SettingsView(model: m, settings: m.settings))),
+            ("settings", NSSize(width: 520, height: 900), AnyView(SettingsView(model: m, settings: m.settings, height: 900))),
         ]
         for dark in [false, true] {
             for (name, size, view) in views {
@@ -188,7 +192,25 @@ enum Samples {
             Line(speaker: "s1", start: 31, end: 40, text: "Perfect. Then the only open point is the documentation. I can take that, but I need the final list of settings from one of you."),
             Line(speaker: "s2", start: 41, end: 44, text: "I'll send it right after this call."),
         ]
-        a.refreshTitle()
+        a.title = "Release on Thursday, once the import is faster"
+        a.hasCustomTitle = true
+        a.report = """
+        # Release on Thursday, once the import is faster
+
+        The release is nearly ready. The slow import of large files gets fixed first, and the documentation is the only other open point.
+
+        ## Decisions
+        - The faster import goes into Thursday's release, because the customer in Hamburg asked for it again.
+
+        ## To do
+        - [ ] **Me**: open the pull request this afternoon and ask Anna for a review.
+        - [ ] **Anna**: write the documentation.
+        - [ ] **Speaker 2**: send Anna the final list of settings, right after the call.
+
+        ## What was discussed
+        **Slow import**
+        - It reads the whole file twice, which should be easy to fix (0:10).
+        """
         var b = Transcript(title: "Interview prep", startedAt: Date().addingTimeInterval(-day), app: "Slack", locale: "en-US")
         b.hasCustomTitle = true
         b.speakers = [Speaker(id: "me", name: "Me"), Speaker(id: "s1", name: "Ben")]

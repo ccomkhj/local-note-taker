@@ -84,6 +84,7 @@ public final class SpeakerSeparator {
 
     /// For tests: add a fingerprint as if it had been computed.
     func addWindow(start: Double, end: Double, voice: [Float]) { windows.append(Window(start: start, end: end, voice: voice)) }
+    func keepWindows(_ wanted: (Double, Double) -> Bool) { windows.removeAll { !wanted($0.start, $0.end) } }
 
     private func mid(_ w: Window) -> Double { (w.start + w.end) / 2 }
 

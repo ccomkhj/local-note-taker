@@ -16,6 +16,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var languages: [Locale] = []
     @Published var shortcutTaken = false
     @Published var error: String?
+    /// Notes whose report is being written.
+    @Published private(set) var writing: [UUID: Task<Void, Never>] = [:]
+    private var shellEnvironment: [String: String]?
 
     var showNote: (UUID?) -> Void = { _ in }
     private var watching: Set<AnyCancellable> = []
@@ -79,6 +82,8 @@ final class AppModel: ObservableObject {
         selection = saved.id
         if settings.copyWhenDone { copy(saved) }
         if settings.openWhenDone { showNote(saved.id) }
+        // A few words by accident aren't worth a report.
+        if settings.reportWhenDone, saved.lines.reduce(0, { $0 + $1.text.count }) > 200 { writeReport(saved.id) }
     }
 
     private func persist(_ t: Transcript) -> Transcript {
@@ -122,10 +127,12 @@ final class AppModel: ObservableObject {
 
     /// Naming a speaker also teaches the app their voice.
     func rename(_ speaker: String, in id: UUID, to name: String) {
+        let before = note(id)?.speaker(speaker)
         edit(id) { $0.rename(speaker, to: name); $0.refreshTitle() }
         guard let t = note(id) else { return }
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
+        renameInReport(before, to: clean, id)
         voices.forget(transcript: id, speaker: speaker)
         if let s = t.speakers.first(where: { $0.name.caseInsensitiveCompare(clean) == .orderedSame }) {
             voices.learn(name: s.name, isMe: s.isMe, speaker: s, transcript: id)
@@ -135,6 +142,7 @@ final class AppModel: ObservableObject {
 
     func markAsMe(_ speaker: String, in id: UUID) {
         guard speaker != Speaker.meID else { return }
+        renameInReport(note(id)?.speaker(speaker), to: settings.displayName, id)
         edit(id) { t in
             if t.speaker(Speaker.meID) != nil { t.merge(speaker, into: Speaker.meID) } else if let i = t.speakers.firstIndex(where: { $0.id == speaker }) {
                 t.speakers[i].id = Speaker.meID
@@ -163,18 +171,21 @@ final class AppModel: ObservableObject {
 
     func delete(_ id: UUID) {
         guard let i = notes.firstIndex(where: { $0.id == id }) else { return }
-        let t = notes.remove(at: i)
-        if let file = store.delete(t) { NSWorkspace.shared.recycle([file]) }
+        writing[id]?.cancel()
+        let files = store.delete(notes.remove(at: i))
+        if !files.isEmpty { NSWorkspace.shared.recycle(files) }
         if selection == id { selection = notes.indices.contains(i) ? notes[i].id : notes.last?.id }
     }
 
-    func copy(_ t: Transcript) {
+    func copy(_ t: Transcript, report: String? = nil) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(t.plainText, forType: .string)
+        NSPasteboard.general.setString(report ?? t.plainText, forType: .string)
     }
 
-    func revealInFinder(_ t: Transcript) {
-        if let u = store.exportURL(t), FileManager.default.fileExists(atPath: u.path) {
+    func revealInFinder(_ t: Transcript, report: Bool = false) {
+        if report, let u = store.reportURL(t), FileManager.default.fileExists(atPath: u.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([u])
+        } else if let u = store.exportURL(t), FileManager.default.fileExists(atPath: u.path) {
             NSWorkspace.shared.activateFileViewerSelecting([u])
         } else {
             let saved = persist(t)
@@ -184,6 +195,67 @@ final class AppModel: ObservableObject {
     }
 
     func addSample(_ t: Transcript) { notes.append(persist(t)) }
+
+    // MARK: Reports
+
+    static let standardTemplate = Bundle.main.url(forResource: "Report template", withExtension: "md").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        ?? "Write a short report of this conversation in its own language: what it was about, decisions, tasks with names and dates, open questions. Only what was said."
+
+    var template: String {
+        get { (try? store.template(standard: AppModel.standardTemplate)) ?? AppModel.standardTemplate }
+        set {
+            do { try newValue.write(to: store.templateFile, atomically: true, encoding: .utf8) } catch { self.error = "Couldn't save the template. \(error.localizedDescription)" }
+        }
+    }
+
+    /// Gives template and transcript to `claude -p` (or whatever the settings say) and keeps the answer with the note.
+    func writeReport(_ id: UUID) {
+        guard writing[id] == nil, let t = note(id), !t.lines.isEmpty else { return }
+        let prompt = Report.prompt(template: template, transcript: t), command = settings.reportCommand, names = t.speakers
+        writing[id] = Task {
+            defer { writing[id] = nil }
+            do {
+                if shellEnvironment == nil { shellEnvironment = await Shell.environment() }
+                try? FileManager.default.createDirectory(at: settings.folder, withIntermediateDirectories: true)
+                let answer = try await Shell.run(command, input: prompt, in: settings.folder, environment: shellEnvironment ?? [:])
+                guard !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Shell.Failure(reason: .exit(0), output: "") }
+                guard var now = note(id) else { return } // moved to the Trash meanwhile
+                var report = Report.clean(answer)
+                // Somebody may have been named while Claude was writing.
+                for s in names where s.isGeneric { if let new = now.speaker(s.id)?.name, new != s.name { report = Report.rename(s.name, to: new, in: report) } }
+                if !now.hasCustomTitle, let title = Report.title(of: report) { setTitle(id, title); now = note(id) ?? now }
+                keep(report, now)
+            } catch is CancellationError {} catch {
+                shellEnvironment = nil // it may be different next time: Claude installed, or logged in
+                self.error = AppModel.explain(error)
+                showNote(id)
+            }
+        }
+    }
+
+    private static func explain(_ e: Error) -> String {
+        guard let f = e as? Shell.Failure else { return "The report couldn't be written. \(e.localizedDescription)" }
+        switch f.reason {
+        case .notFound: return "The report needs Claude Code, and this Mac doesn't seem to have it. Install it from claude.com/claude-code, run “claude” once in the Terminal to log in, and try again. The note itself is safe."
+        case .timedOut: return "Claude didn't answer within ten minutes. The note itself is safe; try the report again later."
+        case .exit: return "Claude couldn't write the report" + (f.output.isEmpty ? "." : ":\n\n\(f.output)\n") + "\nIf it's about logging in, run “claude” once in the Terminal. The note itself is safe."
+        }
+    }
+
+    private func keep(_ report: String, _ t: Transcript) {
+        guard let i = notes.firstIndex(where: { $0.id == t.id }) else { return }
+        do { notes[i] = try store.export(report: report, for: notes[i]) } catch {
+            notes[i].report = report
+            self.error = "The report is safe in the app, but couldn't be written to \(settings.folder.path). \(error.localizedDescription)"
+        }
+    }
+
+    /// Names given after the report was written find their way into it.
+    private func renameInReport(_ s: Speaker?, to name: String, _ id: UUID) {
+        guard let s, s.isGeneric, let t = note(id), let r = store.report(of: t) else { return }
+        let new = Report.rename(s.name, to: name, in: r)
+        if new != r { keep(new, t) }
+    }
 
     // MARK: Voices
 

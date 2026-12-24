@@ -17,7 +17,8 @@ enum CallApps {
     private static let ignored = ["com.apple.corespeech", "com.apple.siri", "com.apple.assistant", "com.apple.SpeechRecognitionCore",
                                   "com.apple.speech", "com.apple.controlcenter", "com.apple.systempreferences", "com.apple.SoundAnalysis"]
 
-    static func current() -> String? {
+    /// `knownOnly` leaves out apps that may use the microphone for something else, such as dictation.
+    static func current(knownOnly: Bool = false) -> String? {
         let me = getpid()
         for p in AudioObjectID.system.readObjects(kAudioHardwarePropertyProcessObjectList) {
             guard p.read(kAudioProcessPropertyIsRunningInput, default: UInt32(0)) == 1,
@@ -25,7 +26,7 @@ enum CallApps {
             let bundle = p.readString(kAudioProcessPropertyBundleID) ?? ""
             if ignored.contains(where: { bundle.lowercased().hasPrefix($0.lowercased()) }) { continue }
             if let n = names.first(where: { bundle.lowercased().hasPrefix($0.prefix.lowercased()) }) { return n.name }
-            if let n = NSRunningApplication(processIdentifier: pid)?.localizedName { return n }
+            if !knownOnly, let n = NSRunningApplication(processIdentifier: pid)?.localizedName { return n }
         }
         return nil
     }

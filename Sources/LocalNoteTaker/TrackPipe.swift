@@ -288,15 +288,28 @@ final class TrackPipe: @unchecked Sendable {
     func finish() async {
         await onQueue { self.isEnding = true }
         await endRecognizer()
-        let (rest, voices) = await onQueue { (self.words.isEmpty ? [] : self.missed(from: self.lastWordEnd, to: self.timeline.seconds), self.voices) }
-        for m in rest { voices?.listen(to: m.stretches, audio: m.audio, start: m.start) }
+        await onQueue { self.replayLostEnd() }
         // Anything left over comes from a recognizer that failed or never got to start.
         for attempt in 0..<4 {
-            guard await onQueue({ self.waiting.contains { abs($0) > 0.001 } }) else { return }
+            guard await onQueue({ self.waiting.contains { abs($0) > 0.001 } }) else { break }
             if attempt > 0 { try? await Task.sleep(for: .seconds(1)) }
             do { try await openRecognizer() } catch { continue }
             await endRecognizer()
         }
+        let (rest, voices) = await onQueue { (self.words.isEmpty ? [] : self.missed(from: self.lastWordEnd, to: self.timeline.seconds), self.voices) }
+        for m in rest { voices?.listen(to: m.stretches, audio: m.audio, start: m.start) }
+    }
+
+    /// Now and then a recognizer ends without the last sentence. The sound is still in memory: have it heard again.
+    private func replayLostEnd() {
+        guard !words.isEmpty, waiting.isEmpty else { return }
+        let end = timeline.seconds
+        let lost = finder.speech(from: max(lastWordEnd + 0.2, end - 60), to: end, atLeast: 0.5)
+        let seconds = lost.reduce(0) { $0 + $1.upperBound - $1.lowerBound }
+        log.notice("sound until \(end, privacy: .public), words until \(self.lastWordEnd, privacy: .public), speech after that \(seconds, privacy: .public)")
+        guard let from = lost.first?.lowerBound, seconds >= 1 else { return }
+        let s = history.slice(from: max(from - 0.3, lastWordEnd), to: end + 1)
+        waiting = s.audio
     }
 
     private func onQueue<T>(_ body: @escaping () -> T) async -> T {

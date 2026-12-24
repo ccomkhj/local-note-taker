@@ -89,6 +89,16 @@ P
   cat "$HOME/Meeting Notes/"*documentation.md | tee build/logs/speech-live.txt
   check build/logs/speech-live.txt "start with the release" "Hamburg" "documentation" "on Friday" "Speaker 1" "Speaker 2"
   log show --last $((SECONDS - BEGAN))s --predicate 'subsystem == "com.localnotetaker.app"' --style compact 2>&1 | tee build/logs/speech-live.log | tail -15
+  if [ "${REPEAT:-}" = true ]; then # temporary: how often does the end get lost?
+    defaults write com.localnotetaker.app reportWhenDone -bool false
+    for i in 1 2 3 4 5 6 7 8; do
+      rm -rf "$HOME/Meeting Notes"; B2=$SECONDS
+      open -n "$PWD/build/Local Note Taker.app" --args --take-note $((LONG + 7)); sleep 5; afplay "$T/sys.wav"
+      for _ in $(seq 120); do pgrep -x LocalNoteTaker >/dev/null || break; sleep 0.5; done
+      echo "round $i: $(grep -v '^$' "$HOME/Meeting Notes/"*.md | tail -1)"
+      log show --last $((SECONDS - B2))s --predicate 'subsystem == "com.localnotetaker.app"' --style compact 2>&1 | grep -E "sound until|hangs|no audio|finish" | cut -c1-220
+    done
+  fi
   grep "recognizer hangs" build/logs/speech-live.log && { echo "✗ stopping takes too long"; bad=1; } # a track without any sound
 fi
 exit $bad

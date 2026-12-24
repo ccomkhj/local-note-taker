@@ -16,10 +16,10 @@ import Testing
     @Test func distantVoiceComesUp() {
         var l = Leveler()
         let y = l.process(talk(0.004, seconds: 10))
-        #expect(abs(rms(y[(9 * 16000 + 9000)..<(10 * 16000 - 500)]) - 0.06) < 0.02)
+        #expect(abs(rms(y[(9 * 16000 + 9000)..<(10 * 16000 - 500)]) - 0.2) < 0.05)
     }
     @Test func normalVoiceStays() {
-        var l = Leveler()
+        var l = Leveler(.near)
         let x = talk(0.1, seconds: 5)
         #expect(zip(x, l.process(x)).allSatisfy { abs($0 - $1) < 0.01 })
     }
@@ -27,7 +27,12 @@ import Testing
         var l = Leveler()
         let y = l.process(talk(0.004, seconds: 10) + talk(0.2, seconds: 5))
         #expect(y.allSatisfy { abs($0) < 1 })
-        #expect(rms(y[(14 * 16000 + 9000)..<(15 * 16000 - 500)]) < 0.25)
+        #expect(rms(y[(14 * 16000 + 9000)..<(15 * 16000 - 500)]) < 0.5)
+    }
+    @Test func theNextDeskStaysQuietInACall() {
+        var l = Leveler(.near)
+        let y = l.process(talk(0.002, seconds: 10))
+        #expect(rms(y[(9 * 16000 + 9000)..<(10 * 16000 - 500)]) < 0.01)
     }
     @Test func silenceStaysSilent() {
         var l = Leveler()

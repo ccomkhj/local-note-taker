@@ -38,7 +38,7 @@ final class TrackPipe: @unchecked Sendable {
     private var take = 0, takeStart = 0.0
     private var voices: SpeakerSeparator?
     /// Only the recognizer hears the louder version; it makes no difference for telling voices apart.
-    private var leveler = Leveler(most: Leveler.near)
+    private var leveler = Leveler(.near)
     private var isEnding = false
     /// The finished words of this take.
     private var words: [Word] = []
@@ -54,8 +54,8 @@ final class TrackPipe: @unchecked Sendable {
         get { levelLock.withLock { $0.isMuted } }
         set { levelLock.withLock { $0.isMuted = newValue } }
     }
-    /// How much quiet voices are amplified at most.
-    func amplify(upTo most: Float) { queue.async { self.leveler.most = most } }
+    /// Whose voices should be heard.
+    func listen(to reach: Leveler.Reach) { queue.async { self.leveler.reach = reach } }
     /// Recent loudness, 0…1, for the meter.
     var level: Float { levelLock.withLock { $0.level } }
     /// Host time of the last buffer that wasn't digital silence.

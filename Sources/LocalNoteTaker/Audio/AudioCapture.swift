@@ -24,6 +24,8 @@ final class AudioCapture: @unchecked Sendable {
     private let io: DispatchQueue
 
     // Confined to `control`.
+    /// Several people around one Mac: a headset's microphone would only hear the person wearing it.
+    private var isRoom = false
     private var device = AudioObjectID.none
     private var aggregate = AudioObjectID.none
     private var tap = AudioObjectID.none
@@ -40,8 +42,9 @@ final class AudioCapture: @unchecked Sendable {
 
     private let lastBuffer = OSAllocatedUnfairLock(initialState: 0.0)
 
-    init(_ source: Source, handler: @escaping Handler) {
+    init(_ source: Source, inRoom: Bool = false, handler: @escaping Handler) {
         self.source = source
+        isRoom = inRoom
         self.handler = handler
         let n = source == .system ? "system" : "mic"
         control = DispatchQueue(label: "capture.\(n).control", qos: .userInitiated)
@@ -86,6 +89,15 @@ final class AudioCapture: @unchecked Sendable {
     /// Start over with a fresh device.
     func reopen() { control.async { [self] in reopenSoon() } }
 
+    /// A call began after all: back to the usual microphone, if that's another one.
+    func leaveRoom() {
+        control.async { [self] in
+            guard isRoom else { return }
+            isRoom = false
+            if source == .microphone(uid: nil), AudioObjectID.roomInput != nil { reopenSoon() }
+        }
+    }
+
     // MARK: Opening and closing (control queue)
 
     private func open() throws {
@@ -93,7 +105,7 @@ final class AudioCapture: @unchecked Sendable {
         startedAt = HostClock.now
         switch source {
         case .microphone(let uid):
-            guard let d = uid.flatMap(AudioObjectID.input(uid:)) ?? AudioObjectID.defaultInput else {
+            guard let d = uid.flatMap(AudioObjectID.input(uid:)) ?? (isRoom ? AudioObjectID.roomInput : nil) ?? AudioObjectID.defaultInput else {
                 throw AudioError("No microphone found.")
             }
             device = d

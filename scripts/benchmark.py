@@ -2,8 +2,9 @@
 """Scores the app on real meetings from the AMI corpus (CC BY 4.0): how many words come out right, and how many of
 those are given to the right person. Run on a Mac with Apple silicon, after scripts/build-app.sh:
 
-    scripts/benchmark.py ES2004a IS1009a TS3003a --minutes 10
-    scripts/benchmark.py ES2004a --room       one microphone on the table instead of headsets, as in an office meeting
+    python3 scripts/benchmark.py --room       four office meetings, heard by one microphone on the table
+    python3 scripts/benchmark.py              the same meetings through headsets, which is closer to a call
+    python3 scripts/benchmark.py ES2004a      just that one
 """
 import argparse, collections, difflib, glob, itertools, os, re, subprocess, time, urllib.request, wave, zipfile
 import xml.etree.ElementTree as ET
@@ -11,12 +12,13 @@ import xml.etree.ElementTree as ET
 BASE = "https://groups.inf.ed.ac.uk/ami"
 APP = "build/Local Note Taker.app/Contents/MacOS/LocalNoteTaker"
 p = argparse.ArgumentParser()
-p.add_argument("meetings", nargs="+")
+p.add_argument("meetings", nargs="*", default=["ES2004a", "IS1009a", "TS3003a", "EN2002a"])
 p.add_argument("--minutes", type=float, default=10)
 p.add_argument("--room", action="store_true")
 p.add_argument("--cache", default="build/ami")
 a = p.parse_args()
 os.makedirs(a.cache, exist_ok=True)
+totals = []
 
 
 def get(url, path, waits=(0, 5, 15, 30, 60)):
@@ -43,7 +45,8 @@ def audio(m):
     except SystemExit:
         n = next((i for i, names in enumerate(MIRRORED) if m in names), None)
         if n is None: raise
-    import pyarrow.parquet as pq  # pip install pyarrow
+    try: import pyarrow.parquet as pq
+    except ImportError: raise SystemExit("The university's server doesn't answer. Try later, or install pyarrow to use the copy on Hugging Face.")
     for r in pq.read_table(get(MIRROR.format(kind, n), f"{a.cache}/{kind}{n}.parquet"), columns=["audio"])["audio"].to_pylist():
         with open(f"{a.cache}/{r['path'].split('.')[0]}-{kind}.wav", "wb") as f: f.write(r["bytes"])
     return path
@@ -94,9 +97,15 @@ for m in a.meetings:
     pad = R + [None] * max(0, len(H) - len(R))
     best = max(sum(pairs[(r, h)] for r, h in zip(x, H)) for x in itertools.permutations(pad, len(H))) if len(pad) < 9 else 0
     n = sum(pairs.values())
+    totals.append((len(ref), n, best))
+    if len(totals) == 1: print("Recognizer:", "Apple's model for conversations" if "model: SpeechTranscriber" in out else "Apple's older dictation model; the better one isn't available on this Mac")
     print(f"{m}{' (room)' if a.room else ''}: {len({r[2] for r in ref})} people, found {len({h[1] for h in hyp})}; {len(ref)} words spoken, {len(hyp)} written, "
           f"{n / max(1, len(ref)):.0%} matched; right speaker {best / max(1, n):.1%}; {took:.0f} s for {a.minutes:.0f} min", flush=True)
     # Where words go missing: long runs that weren't matched point to lost audio, scattered ones to the recognizer.
     hit = {b.a + i for b in blocks for i in range(b.size)}
     runs = [list(g) for miss, g in itertools.groupby(range(len(ref)), lambda i: i not in hit) if miss]
     print("   longest gaps:", ", ".join(f"{ref[g[0]][0]:.0f} s: {len(g)} words" for g in sorted(runs, key=len)[-4:][::-1]), flush=True)
+
+spoken, matched, right = (sum(t[i] for t in totals) for i in range(3))
+print(f"\nAll together: {matched / max(1, spoken):.0%} of the words, {right / max(1, matched):.0%} of those under the right person.")
+print("The notes themselves are in build/logs.")

@@ -137,8 +137,9 @@ final class Recorder: ObservableObject {
                 return Task.detached { try? await FilePlayer.play(url, into: pipe, origin: origin) }
             }
         } else {
-            await openCaptures()
-            if let app = await Task.detached(operation: { CallApps.current() }).value {
+            let app = await Task.detached(operation: { CallApps.current() }).value
+            await openCaptures(inRoom: app == nil)
+            if let app {
                 sawCall = true
                 transcript?.app = app
                 transcript?.refreshTitle()
@@ -178,9 +179,9 @@ final class Recorder: ObservableObject {
         }
     }
 
-    private func openCaptures() async {
+    private func openCaptures(inRoom: Bool) async {
         let mic = pipes[.mic]!, system = pipes[.system]!
-        let m = AudioCapture(.microphone(uid: settings.microphone)) { mic.receive($0, hostTime: $1) }
+        let m = AudioCapture(.microphone(uid: settings.microphone), inRoom: inRoom) { mic.receive($0, hostTime: $1) }
         let s = AudioCapture(.system) { system.receive($0, hostTime: $1) }
         captures = [m, s]
         // The microphone first: opening it can switch a headset's audio route, which would restart the other one.
@@ -327,6 +328,7 @@ final class Recorder: ObservableObject {
         let now = HostClock.now
         if let app {
             if !sawCall, now - origin > 60, !micWords.isEmpty { beganInRoom = true }
+            if !sawCall, !beganInRoom { captures.first?.leaveRoom() }
             sawCall = true
             callGoneSince = nil
             stoppingIn = nil

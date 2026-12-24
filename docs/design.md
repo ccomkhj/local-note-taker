@@ -25,12 +25,22 @@ Apple offers no API for telling speakers apart, so the app has its own, in `Sour
 
 1. Each finished phrase is cut into 1.5-second windows, and a small neural network turns each into a *voice fingerprint*, 192 numbers. The network knows nothing about words. See [voice-model.md](voice-model.md).
 2. While recording, each window goes to the closest voice so far or starts a new one. That's the provisional name in the live transcript. Every half minute, later less often, everything so far is grouped again, so early mistakes correct themselves.
-3. At the end all fingerprints are grouped once more with hindsight: first window by window, then whole groups that sound alike are joined. Implausibly small groups are dissolved, and changes of speaker are moved to the nearest pause or sentence end.
+3. At the end all fingerprints are grouped once more with hindsight. Each is linked to those most like it, and people show up as parts of that network with many links inside and few between (*spectral clustering*, `Spectral.swift`); that also tells how many there are. Below about a minute of talk, and for deciding whether there's more than one person at all, a plain similarity threshold helps out. Then groups that sound alike are joined, implausibly small ones dissolved, and changes of speaker moved to the nearest pause or sentence end.
 4. Groups similar to a voice you named before get that name. Unsure means "Speaker 2", not a guess.
 
 In a call your side is one person: you. When the Mac plays nothing, the app assumes everybody is in the room and separates the microphone track instead.
 
 Both can be true at once: a meeting room with somebody on video. Then the microphone track has a second voice that says a good deal (12 seconds and 5 % of the talk) and is clearly unlike the main one. On test recordings that rule took one person for several in 1 % of cases and noticed 84 % of groups. Nobody in the room is assumed to be you until your voice is known, and no voice is learned as yours from such a recording.
+
+## In the office
+
+One microphone for a whole table hears most people from far away. Without a call, or as soon as several people turn out to share the microphone:
+
+- **Quiet voices are made louder** before they're recognized, up to 80 times (`Leveler.swift`). In a call taken alone it's 4 times at most, or the next desk would end up in your notes.
+- **The Mac's own microphone is used, not the headset's**, which is built to hear only the person wearing it. That's undone when a call starts. A microphone you chose in the settings always wins.
+- **All speech counts for telling voices apart**, not only where words were recognized (`SpeechFinder.swift`).
+
+Tried on recordings of real meetings and left out, because it made no or hardly any difference: removing echo and noise, matching the sound of a close microphone, recognizing in short pieces, recognizing twice and combining the results.
 
 ## Echo
 

@@ -9,7 +9,7 @@ mkdir -p pack data && (cd data && curl -LO https://www.openslr.org/resources/28/
 for c in dev libri voxpopuli ami; do python fetch.py $c; done
 
 python train.py data=libri mins=130 out=read.pt
-python train.py data=libri,voxpopuli,ami mins=100 lr=1.5e-3 init=read.pt out=voice.pt
+python train.py data=libri,voxpopuli,ami mins=90 lr=1.5e-3 init=read.pt out=voice.pt
 python export.py voice.pt ../Resources/VoiceModel.bin
 ```
 

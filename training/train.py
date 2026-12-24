@@ -1,7 +1,7 @@
 """Train the voice fingerprint network.
 
     python train.py data=libri mins=130 out=read.pt
-    python train.py data=libri,voxpopuli,ami mins=100 lr=1.5e-3 init=read.pt out=voice.pt
+    python train.py data=libri,voxpopuli,ami mins=90 lr=1.5e-3 init=read.pt out=voice.pt
 
 It learns to tell the training speakers apart from 1.3–2.5 seconds of speech (additive angular margin plus a contrastive
 loss between two clips of the same person). Clips get room echo, noise, telephone-like filtering, clipping and different

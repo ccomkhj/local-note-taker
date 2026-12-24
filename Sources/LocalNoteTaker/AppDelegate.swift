@@ -36,6 +36,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             if case .failed(let s) = n, self?.recorder.state != .recording { self?.model.error = s; self?.showLibrary() }
         }.store(in: &watching)
         if model.settings.didSetUp { model.applyShortcut(model.settings.shortcut) } else { showSetup() }
+        if let seconds = DevTools.noteSeconds { takeNote(for: seconds) }
+    }
+
+    /// `--take-note seconds`: what pressing the shortcut twice does, then quit. For machines that can't press keys.
+    private func takeNote(for seconds: Double) {
+        Task {
+            recorder.toggle()
+            try? await Task.sleep(for: .seconds(seconds))
+            recorder.toggle()
+            while recorder.isActive { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .seconds(5)) // long enough to look at the note
+            NSApp.terminate(nil)
+        }
     }
 
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool {

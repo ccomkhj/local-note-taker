@@ -59,4 +59,19 @@ say -v Anna -o "$T/de2.wav" --data-format=LEI16@16000 "Guten Morgen zusammen. Fa
 "$BIN" --transcribe - "$T/de2.wav" en-US,de-DE,ko-KR 2>&1 | tee build/logs/speech-german.txt; check build/logs/speech-german.txt "Guten Morgen" "Dokumentation" "Freitag"
 LNT_PACE=2 "$BIN" --transcribe - "$T/de2.wav" en-US,de-DE 2>&1 | tee build/logs/speech-german2.txt; check build/logs/speech-german2.txt "Guten Morgen" "Dokumentation" "Freitag"
 grep -qiw "good\|and" build/logs/speech-german2.txt && { echo "✗ leftovers of the wrong language"; bad=1; }
+if [ "${CI:-}" = true ]; then # needs the permissions from ci-capture-test.sh
+  echo "=== everything together: the real app, live sound, Apple's recognizer, a saved note"
+  defaults write com.localnotetaker.app didSetUp -bool true
+  SHOTS="$PWD/build/screenshots"; mkdir -p "$SHOTS"; rm -rf "$HOME/Meeting Notes"
+  LONG=$(python3 -c "import wave,sys; w=wave.open(sys.argv[1]); print(w.getnframes()//w.getframerate()+1)" "$T/sys.wav")
+  open -n "$PWD/build/Local Note Taker.app" --args --take-note $((LONG + 7))
+  sleep 5; afplay "$T/sys.wav" & sleep $((LONG - 6)); screencapture -x "$SHOTS/live-real.png"; wait
+  for _ in $(seq 60); do ls "$HOME/Meeting Notes/"*.md >/dev/null 2>&1 && ! pgrep -x afplay >/dev/null && break; sleep 0.5; done
+  sleep 5; screencapture -x "$SHOTS/note-real.png"
+  for _ in $(seq 60); do pgrep -x LocalNoteTaker >/dev/null || break; sleep 0.5; done
+  pgrep -x LocalNoteTaker >/dev/null && { echo "✗ the app didn't quit"; bad=1; pkill -x LocalNoteTaker; }
+  cat "$HOME/Meeting Notes/"*.md | tee build/logs/speech-live.txt
+  check build/logs/speech-live.txt "start with the release" "Hamburg" "documentation" "on Friday" "Speaker 1" "Speaker 2"
+  log show --last 3m --predicate 'subsystem == "com.localnotetaker.app"' --style compact 2>&1 | tee build/logs/speech-live.log | tail -15
+fi
 exit $bad

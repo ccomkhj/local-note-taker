@@ -10,9 +10,16 @@ import SwiftUI
 ///     LocalNoteTaker --which-language file.wav en-US de-DE …      how sure each language's recognizer is
 ///     LocalNoteTaker --capture-test [seconds]                     check that both tracks deliver audio
 ///     LocalNoteTaker --screenshots folder                         draw the app's windows with sample notes
+///
+/// `--take-note seconds` is different: it runs the real app, which takes one note of what the Mac hears and quits.
 @MainActor
 enum DevTools {
     nonisolated static func handles(_ s: String) -> Bool { ["--transcribe", "--which-language", "--capture-test", "--screenshots"].contains(s) }
+
+    static var noteSeconds: Double? {
+        let a = CommandLine.arguments
+        return a.firstIndex(of: "--take-note").flatMap { a.indices.contains($0 + 1) ? Double(a[$0 + 1]) : nil }
+    }
 
     static func run(_ a: [String]) async -> Int32 {
         switch a[0] {

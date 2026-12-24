@@ -18,8 +18,8 @@ import Testing
 
     /// Reference values from `training/reference.py`.
     @Test(arguments: [
-        (110.0, [0.0329, 0.0408, 0.0561, -0.0746, 0.0082, -0.0997, -0.0532, -0.0045]),
-        (210.0, [0.1147, 0.1313, 0.0687, 0.0942, -0.1252, -0.1285, 0.0351, 0.0833])
+        (110.0, [-0.0224, -0.0069, 0.0101, -0.101, 0.0062, -0.125, -0.0624, 0.1122]),
+        (210.0, [0.0699, 0.0764, -0.0327, 0.0348, -0.0786, -0.0762, 0.0597, 0.0259])
     ])
     func sameResultAsInTraining(pitch: Double, expected: [Float]) throws {
         let model = try VoiceModel(url: Self.file)

@@ -8,17 +8,17 @@ import Foundation
 public final class SpeakerSeparator {
     public struct Tuning: Sendable {
         /// Groups more similar than this are the same person.
-        public var mergeThreshold: Float = 0.5
+        public var mergeThreshold: Float = 0.45
         /// The same for the average voices of whole groups, which are much less noisy.
-        public var sameVoice: Float = 0.68
+        public var sameVoice: Float = 0.66
         /// Live: a phrase less similar than this to every known voice starts a new speaker.
-        public var liveThreshold: Float = 0.33
+        public var liveThreshold: Float = 0.3
         /// Voices heard for less than this in total are folded into the closest other voice.
         public var minSpeakerSeconds = 6.0
         public var window = 1.5
         public var hop = 0.75
         /// How strongly to resist changing speaker between neighbouring windows.
-        public var switchPenalty: Float = 0.1
+        public var switchPenalty: Float = 0.15
         public init() {}
     }
 

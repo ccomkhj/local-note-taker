@@ -15,7 +15,7 @@ struct LivePanel: View {
             header
             Divider()
             if let n = recorder.notice { NoticeBar(notice: n, dismiss: recorder.dismissNotice) }
-            if let s = recorder.stoppingIn { callEnded(s) }
+            if let s = recorder.stoppingIn { stopping(s) }
             lines
         }
         .frame(minWidth: 300, idealWidth: 360, minHeight: 180, idealHeight: 340)
@@ -59,9 +59,9 @@ struct LivePanel: View {
         .padding(.horizontal, 12).padding(.vertical, 9)
     }
 
-    private func callEnded(_ s: Int) -> some View {
+    private func stopping(_ s: Int) -> some View {
         HStack {
-            Text(recorder.stopReason == .callEnded ? "The call seems to be over. Stopping in \(s) s." : "Nobody has talked for a while. Stopping in \(s) s.").font(.callout)
+            Text("\(recorder.stopReason.text) Stopping in \(s) s.").font(.callout)
             Spacer()
             Button("Keep going") { recorder.keepRecording() }.controlSize(.small)
         }
@@ -197,6 +197,30 @@ struct NoticeBar: View {
         .font(.callout)
         .padding(.horizontal, 12).padding(.vertical, 7)
         .background(Color.yellow.opacity(0.18))
+    }
+}
+
+extension StopRule.Reason {
+    var text: String { self == .callEnded ? "The call seems to be over." : "Nobody has talked for a while." }
+}
+
+/// Appears before a recording stops by itself, if the live transcript is hidden.
+struct CountdownView: View {
+    @ObservedObject var recorder: Recorder
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "stop.circle").font(.system(size: 18)).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(recorder.stopReason.text).fontWeight(.semibold)
+                Text("Your notes stop in \(recorder.stoppingIn ?? 0) s.").font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button("Keep going") { recorder.keepRecording() }
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.regularMaterial)
+        .ignoresSafeArea()
     }
 }
 

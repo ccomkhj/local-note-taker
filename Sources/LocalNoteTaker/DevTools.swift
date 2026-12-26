@@ -94,7 +94,8 @@ enum DevTools {
         final class Stats: @unchecked Sendable { var n = 0, peak: Float = 0, first = 0.0, last = 0.0, gaps = 0.0 }
         var ok = true
         print("system audio permission:", Permissions.systemAudio, " microphone:", Permissions.microphone)
-        print("call app:", CallApps.current() ?? "none", " playing:", CallApps.isAnythingPlaying())
+        let use = CallApps.look()
+        print("call app:", use.call?.name ?? "none", " playing:", use.isAnythingPlaying)
         for (name, source) in [("mic", AudioCapture.Source.microphone(uid: nil)), ("system", .system)] {
             let s = Stats()
             let c = AudioCapture(source) { x, t in
@@ -132,6 +133,7 @@ enum DevTools {
             ("tasks", NSSize(width: 980, height: 680), AnyView(LibraryView(model: tasks, recorder: tasks.recorder, settings: tasks.settings))),
             ("no-tasks", NSSize(width: 640, height: 400), AnyView(TasksView(model: scratchModel()))),
             ("offer", NSSize(width: 390, height: 66), AnyView(OfferView(app: "Zoom", shortcut: m.settings.shortcut.display, take: {}, dismiss: {}))),
+            ("countdown", NSSize(width: 390, height: 66), AnyView(CountdownView(recorder: m.recorder))),
             ("template", NSSize(width: 640, height: 560), AnyView(TemplateEditor(model: m) {})),
             ("live", NSSize(width: 370, height: 340), AnyView(LivePanel(model: m, recorder: m.recorder, settings: m.settings))),
             ("setup", NSSize(width: 600, height: 560), AnyView(SetupView(model: m, settings: m.settings) {})),

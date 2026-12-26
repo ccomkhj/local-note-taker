@@ -21,8 +21,7 @@ final class Recorder: ObservableObject {
     @Published var isMuted = false { didSet { pipes[.mic]?.isMuted = isMuted } }
     /// Seconds until the recording stops by itself, because the call is over or nobody has talked for long; else nil.
     @Published private(set) var stoppingIn: Int?
-    private(set) var stopReason = StopReason.callEnded
-    enum StopReason { case callEnded, silence }
+    private(set) var stopReason = StopRule.Reason.callEnded
 
     enum Notice: Equatable {
         case noSystemAudio, noMicrophone, silentMicrophone, downloading(Double), failed(String)
@@ -54,17 +53,11 @@ final class Recorder: ObservableObject {
     private var stopRequested = false
 
     // Noticing the end of a call.
-    private var sawCall = false
-    private var callGoneSince: Double?
-    /// "Keep going" was pressed: silence counts from there.
-    private var quietFrom = 0.0
-    private var keepGoing = false
+    private var stopRule = StopRule(start: 0)
     private var lastSystemWord = 0.0
     private var lastMicWord = 0.0
     /// People were talking here before any call began, so the end of a call isn't the end of the conversation.
     private var beganInRoom = false
-    /// Long enough for a quiet stretch in a meeting; after a forgotten chat at the desk nobody wants the whole day.
-    private static let longSilence = 20.0 * 60
     private var warnedAboutMicrophone = false
     private var lastReopen = 0.0
     private var playingSilentlySince: Double?
@@ -101,10 +94,6 @@ final class Recorder: ObservableObject {
         systemWords = []
         systemVoices = []
         micVoices = []
-        sawCall = false
-        callGoneSince = nil
-        keepGoing = false
-        quietFrom = 0
         isMuted = false
         stoppingIn = nil
         lastSystemWord = 0
@@ -115,6 +104,7 @@ final class Recorder: ObservableObject {
         takes = [:]
         language = settings.languages[0]
         origin = HostClock.now
+        stopRule = StopRule(start: origin)
         var t = Transcript(title: "", startedAt: Date(), locale: language)
         t.refreshTitle()
         transcript = t
@@ -137,11 +127,11 @@ final class Recorder: ObservableObject {
                 return Task.detached { try? await FilePlayer.play(url, into: pipe, origin: origin) }
             }
         } else {
-            let app = await Task.detached(operation: { CallApps.current() }).value
-            await openCaptures(inRoom: app == nil)
-            if let app {
-                sawCall = true
-                transcript?.app = app
+            let use = await Task.detached(operation: { CallApps.look() }).value
+            stopRule.see(use, at: HostClock.now)
+            await openCaptures(inRoom: use.call == nil)
+            if let app = use.call {
+                transcript?.app = app.name
                 transcript?.refreshTitle()
             }
         }
@@ -309,36 +299,22 @@ final class Recorder: ObservableObject {
     /// Every two seconds: is the call still on, and is its audio actually reaching us?
     private func checkCall() async {
         guard state == .recording, !captures.isEmpty else { return }
-        let (app, playing) = await Task.detached { (CallApps.current(), CallApps.isAnythingPlaying()) }.value
+        let use = await Task.detached { CallApps.look() }.value
         let now = HostClock.now
-        if let app {
-            if !sawCall, now - origin > 60, !micWords.isEmpty { beganInRoom = true }
-            if !sawCall, !beganInRoom { captures.first?.leaveRoom() }
-            sawCall = true
-            callGoneSince = nil
-            stoppingIn = nil
-            if transcript?.app == nil { transcript?.app = app; transcript?.refreshTitle() }
-        } else if sawCall, callGoneSince == nil {
-            callGoneSince = now
-            keepGoing = false
+        if let app = use.call {
+            if stopRule.call == nil {
+                if now - origin > 60, !micWords.isEmpty { beganInRoom = true } else { captures.first?.leaveRoom() }
+            }
+            if transcript?.app == nil { transcript?.app = app.name; transcript?.refreshTitle() }
         }
+        stopRule.see(use, at: now)
         setReach()
         if settings.stopWhenCallEnds {
-            var left: Int?
-            if !keepGoing, let gone = callGoneSince {
-                // Some apps let go of the microphone while muted, so also wait for the others to go quiet. In a room, the
-                // app that let go may have been anything, and people may talk on.
-                let quiet = now - max(gone, lastSystemWord, beganInRoom || Assembler.isRoom(micVoices, with: systemVoices) ? lastMicWord : 0)
-                if quiet >= 40 { await stop(); return }
-                if quiet >= 10 { left = Int(40 - quiet); stopReason = .callEnded }
+            switch stopRule.verdict(at: now, others: lastSystemWord, mine: lastMicWord, inRoom: isRoom) {
+            case .stop: await stop(); return
+            case .stopping(let why, let left): stopReason = why; stoppingIn = left
+            case .goOn: stoppingIn = nil
             }
-            let silent = now - max(origin, quietFrom, lastSystemWord, lastMicWord)
-            if left == nil, silent >= Recorder.longSilence {
-                if silent >= Recorder.longSilence + 60 { await stop(); return }
-                left = Int(Recorder.longSilence + 60 - silent)
-                stopReason = .silence
-            }
-            stoppingIn = left
         } else { stoppingIn = nil }
 
         // Nothing but zeros: the wrong microphone is chosen, or it's switched off. Said once; it may be on purpose.
@@ -350,7 +326,7 @@ final class Recorder: ObservableObject {
 
         // Another app is playing and we get pure digital silence: the permission is missing.
         let heard = pipes[.system]?.heardAt ?? -1
-        if playing, now - max(heard, origin) > 8 {
+        if use.isAnythingPlaying, now - max(heard, origin) > 8 {
             if playingSilentlySince == nil { playingSilentlySince = now }
             if now - playingSilentlySince! > 6 {
                 if Permissions.systemAudio != .granted, notice == nil { notice = .noSystemAudio }
@@ -365,13 +341,12 @@ final class Recorder: ObservableObject {
 
     /// Hears the whole room, except in a call taken alone: there, only the person at the microphone should count.
     private func setReach() {
-        let alone = sawCall && !beganInRoom && !Assembler.isRoom(micVoices, with: systemVoices)
-        pipes[.mic]?.listen(toRoom: !alone)
+        pipes[.mic]?.listen(toRoom: stopRule.call == nil || isRoom)
     }
+    private var isRoom: Bool { beganInRoom || Assembler.isRoom(micVoices, with: systemVoices) }
 
     func keepRecording() {
-        if stopReason == .callEnded { keepGoing = true }
-        quietFrom = HostClock.now
+        stopRule.keepGoing(at: HostClock.now, after: stopReason)
         stoppingIn = nil
     }
 
@@ -426,6 +401,7 @@ final class Recorder: ObservableObject {
 
     /// For screenshots.
     func showSample(_ t: Transcript) {
+        stoppingIn = 24
         state = .recording
         transcript = t
         elapsed = 47

@@ -66,9 +66,12 @@ This works on text, not sound. Apple's own echo cancellation was left out on pur
 
 ## Knowing when it's over
 
-- After a call: the call app lets go of the microphone and there are 40 seconds without words from the others. If people were talking in the room anyway, their words count as well.
+- After a call: the call app lets go of the microphone and stops playing, and there are 40 seconds without words from the others. If people were talking in the room anyway, their words count as well. Letting go alone isn't enough, because some apps do that whenever you mute yourself.
+- Some apps go on playing silence after a call. Then it takes 20 minutes without words from the others.
 - Without a call: 20 minutes without words.
 - When the Mac goes to sleep. What's said after waking up belongs to something else.
+
+`StopRule` in `CallWatch.swift` decides this. Before it stops, a countdown lets you go on. It's in the live transcript, or in a small window of its own if that's hidden.
 
 ## Reports
 

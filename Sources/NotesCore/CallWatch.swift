@@ -1,0 +1,78 @@
+/// Who uses the microphone and who makes sound at one moment. By app, not by process: browsers and some call apps record
+/// in one process and play from another.
+public struct SoundUse: Sendable {
+    public struct App: Hashable, Sendable {
+        public var name: String
+        /// One that's known for calls, unlike a dictation app, say.
+        public var isCallApp: Bool
+        public init(_ name: String, isCallApp: Bool = true) { self.name = name; self.isCallApp = isCallApp }
+    }
+    public private(set) var recording: [App] = [], playing: Set<App> = []
+    public private(set) var isAnythingPlaying = false
+    public init() {}
+
+    /// Adds one process; without a name it only counts as sound.
+    public mutating func add(_ app: App?, records: Bool, plays: Bool) {
+        isAnythingPlaying = isAnythingPlaying || plays
+        guard let app else { return }
+        if records, !recording.contains(app) { recording.append(app) }
+        if plays { playing.insert(app) }
+    }
+    /// The app that's on a call.
+    public var call: App? { recording.first(where: \.isCallApp) ?? recording.first }
+}
+
+/// Decides when a recording ends by itself: the call is over, or nobody has talked for long. Times are seconds on one clock.
+public struct StopRule: Sendable {
+    public enum Reason: Sendable { case callEnded, silence }
+    public enum Verdict: Equatable, Sendable { case goOn, stopping(Reason, in: Int), stop }
+
+    /// Long enough for a quiet stretch in a meeting; after a forgotten chat at the desk nobody wants the whole day.
+    static let longSilence = 20.0 * 60, notice = 60.0
+    static let afterCall = 40.0, noticeAfterCall = 30.0
+
+    private let start: Double
+    public private(set) var call: SoundUse.App?
+    private var goneSince: Double?
+    private var playedAt = -Double.infinity
+    /// "Keep going" was pressed: silence counts from there.
+    private var quietFrom = -Double.infinity
+    private var keepsGoing = false
+
+    public init(start: Double) { self.start = start }
+
+    public mutating func see(_ use: SoundUse, at now: Double) {
+        if let c = use.call {
+            // Muted in a call, you may use the microphone for something else. That doesn't become the call.
+            if !(call.map(use.playing.contains) ?? false) { call = c }
+            goneSince = nil
+        } else if call != nil, goneSince == nil {
+            goneSince = now
+            keepsGoing = false
+        }
+        if let call, use.playing.contains(call) { playedAt = now }
+    }
+
+    /// `others` and `mine` say when there were last words on each side; `inRoom`, that mine may be a whole room's.
+    public func verdict(at now: Double, others: Double, mine: Double, inRoom: Bool) -> Verdict {
+        var talk = max(others, mine)
+        if let goneSince, !keepsGoing {
+            // Talk at your desk after a call taken alone isn't part of it. In a room, the app that let go of the microphone
+            // may have been anything, and people may talk on.
+            talk = max(goneSince, others, inRoom ? mine : goneSince)
+            // Some apps let go of the microphone while you're muted. As long as they play, the call may be going on. Some
+            // never stop playing, though: then it's the long silence that ends the note.
+            let left = StopRule.afterCall - (now - max(talk, playedAt))
+            if left <= 0 { return .stop }
+            if left <= StopRule.noticeAfterCall { return .stopping(.callEnded, in: Int(left)) }
+        }
+        let left = StopRule.longSilence + StopRule.notice - (now - max(start, quietFrom, talk))
+        if left <= 0 { return .stop }
+        return left <= StopRule.notice ? .stopping(.silence, in: Int(left)) : .goOn
+    }
+
+    public mutating func keepGoing(at now: Double, after reason: Reason) {
+        if reason == .callEnded { keepsGoing = true }
+        quietFrom = now
+    }
+}

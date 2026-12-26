@@ -62,7 +62,7 @@ struct TemplateEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Report template").font(.headline)
-            Text("These instructions go to Claude together with the transcript. Say what your reports should contain and how they should look.")
+            Text("These instructions go to Claude together with the transcript and the notes you typed. Say what your reports should contain and how they should look.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             TextEditor(text: $text).font(.system(size: 12, design: .monospaced)).frame(minHeight: 380)
                 .overlay { RoundedRectangle(cornerRadius: 4).stroke(.quaternary) }

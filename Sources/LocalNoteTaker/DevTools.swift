@@ -217,6 +217,7 @@ enum Samples {
             Line(speaker: "s1", start: 31, end: 40, text: "Perfect. Then the only open point is the documentation. I can take that, but I need the final list of settings from one of you."),
             Line(speaker: "s2", start: 41, end: 44, text: "I'll send it right after this call."),
         ]
+        a.jottings = [Jotting(at: 27, text: "Hamburg needs the faster import on Thursday"), Jotting(at: 46, text: "Ask Anna who approves the documentation")]
         a.title = "Release on Thursday, once the import is faster"
         a.hasCustomTitle = true
         a.report = """
@@ -254,6 +255,7 @@ enum Samples {
         c.speakers = [Speaker(id: "s1", name: "Speaker 1"), Speaker(id: "s2", name: "Speaker 2")]
         c.duration = 2411
         c.lines = [Line(speaker: "s1", start: 1, end: 5, text: "Schön, dass es heute geklappt hat."), Line(speaker: "s2", start: 6, end: 8, text: "Ja, danke für die Einladung.")]
+        c.jottings = [Jotting(at: 7, text: "Honorar klären, bevor der Vertrag rausgeht")]
         c.refreshTitle()
         return [a, b, c]
     }

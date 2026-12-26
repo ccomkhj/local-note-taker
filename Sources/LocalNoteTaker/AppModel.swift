@@ -69,7 +69,7 @@ final class AppModel: ObservableObject {
     // MARK: Notes
 
     private func finished(_ t: Transcript, me: Speaker?) {
-        guard !t.lines.isEmpty else {
+        guard !t.isEmpty else {
             _ = store.delete(t)
             // Pressed by accident: no fuss. After a real recording, an empty result needs explaining.
             if t.duration > 10 {
@@ -85,6 +85,10 @@ final class AppModel: ObservableObject {
         let saved = persist(t)
         notes.insert(saved, at: 0)
         selection = saved.id
+        if t.lines.isEmpty, t.duration > 10 {
+            error = "No speech was heard, so the note only has what you typed. If somebody did talk, check the microphone and the language in Settings."
+            showNote(saved.id)
+        }
         if settings.copyWhenDone { copy(saved) }
         if settings.openWhenDone { showNote(saved.id) }
         // A few words by accident aren't worth a report.
@@ -102,7 +106,7 @@ final class AppModel: ObservableObject {
     /// If the app was quit or crashed while recording, keep what it had.
     private func recoverInterrupted() {
         for i in notes.indices.reversed() where !notes[i].isFinished {
-            if notes[i].lines.isEmpty {
+            if notes[i].isEmpty {
                 _ = store.delete(notes.remove(at: i))
             } else {
                 notes[i].isFinished = true
@@ -166,13 +170,8 @@ final class AppModel: ObservableObject {
         edit(id) { $0.reassign(line: line, to: speaker); $0.refreshTitle() }
     }
 
-    func editText(_ line: UUID, in id: UUID, to text: String) {
-        edit(id) { t in
-            guard let i = t.lines.firstIndex(where: { $0.id == line }) else { return }
-            let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if s.isEmpty { t.lines.remove(at: i) } else { t.lines[i].text = s }
-        }
-    }
+    /// Corrects a line or a typed note; without text it goes away.
+    func editText(_ entry: UUID, in id: UUID, to text: String) { edit(id) { $0.setText(of: entry, to: text) } }
 
     func delete(_ id: UUID) {
         guard let i = notes.firstIndex(where: { $0.id == id }) else { return }

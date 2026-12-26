@@ -11,6 +11,15 @@ extension Transcript {
     }
 }
 
+extension View {
+    /// Sets what was typed apart from what was said.
+    func jottingBox(padding: CGFloat) -> some View {
+        self.padding(padding).frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 7).fill(Color.yellow.opacity(0.13)))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.yellow.opacity(0.4)))
+    }
+}
+
 struct Avatar: View {
     var name: String
     var color: Color

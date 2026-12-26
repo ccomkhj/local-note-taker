@@ -11,6 +11,8 @@ final class Recorder: ObservableObject {
     /// Words still being recognized, shown greyed out.
     @Published private(set) var partial: [Track: String] = [:]
     @Published private(set) var elapsed = 0.0
+    /// What's in the text field of the live transcript.
+    @Published private(set) var draft = JottingDraft()
     /// Separate from the rest because it changes ten times a second.
     let meters = Meters()
     /// Something the user should know while recording, such as a missing permission.
@@ -89,6 +91,7 @@ final class Recorder: ObservableObject {
         stopRequested = false
         notice = nil
         partial = [:]
+        draft = JottingDraft()
         meters.levels = [:]
         elapsed = 0
         micWords = []
@@ -148,9 +151,16 @@ final class Recorder: ObservableObject {
             log.error("start: \(error.localizedDescription, privacy: .public)")
             await closeCaptures()
             endActivity()
+            jot()
+            let typed = transcript
             transcript = nil
             pipes = [:]
             state = .idle
+            if var t = typed, !t.jottings.isEmpty { // typed while the models were being downloaded
+                t.duration = HostClock.now - origin
+                t.isFinished = true
+                onFinished(t, nil)
+            }
             notice = .failed("Couldn't start speech recognition. \(error.localizedDescription)")
             return
         }
@@ -250,6 +260,15 @@ final class Recorder: ObservableObject {
     }
 
     // MARK: While recording
+
+    func type(_ s: String) { draft.type(s, at: HostClock.now - origin) }
+
+    /// Keeps what's in the text field.
+    func jot() {
+        guard transcript != nil, let j = draft.take() else { return }
+        transcript?.jottings.append(j)
+        dirty = true
+    }
 
     private func talked(on track: Track) {
         if track == .mic { lastMicWord = HostClock.now } else { lastSystemWord = HostClock.now }
@@ -379,6 +398,8 @@ final class Recorder: ObservableObject {
             return (x, me)
         }.value
         t = done
+        jot() // left in the field, maybe typed just now
+        t.jottings = transcript?.jottings ?? []
         pipes = [:]
         files = []
         partial = [:]

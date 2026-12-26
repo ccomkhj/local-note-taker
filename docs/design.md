@@ -56,6 +56,14 @@ With loudspeakers, the microphone hears the others as well. `EchoFilter` compare
 
 This works on text, not sound. Apple's own echo cancellation was left out on purpose: switching it on turns down the volume of other apps, which means your call.
 
+## What you type
+
+A jotting is kept apart from the lines, because nobody said it: speakers, turns, echo removal and voices never see it, and making the lines anew, after every word and once more at the end, doesn't touch it. It gets its place by the time typing began.
+
+The live transcript floats over the call, and most of what's clicked there must not take the keyboard away from it. So its window refuses the keyboard, except after a click into the text field (`LiveWindow`).
+
+In the Markdown file jottings are quoted. A line that happens to begin with `>` is escaped there, so nothing that was said can look typed.
+
 ## Staying alive
 
 - Capture starts the moment you press the shortcut. If the recognizer needs a few seconds, the audio waits for it.
@@ -80,10 +88,11 @@ You forgot to start, and an app known for calls holds the microphone and plays s
 
 ## Reports
 
-`Report.swift` puts the template, the names and jargon from the settings and the transcript together and hands them to a command, normally `claude -p`, on its standard input. Whatever comes back on the standard output is the report. That's the whole interface: no API, no key, and any other program that works like this will do.
+`Report.swift` puts the template, the names and jargon from the settings, the jottings and the transcript together and hands them to a command, normally `claude -p`, on its standard input. Whatever comes back on the standard output is the report. That's the whole interface: no API, no key, and any other program that works like this will do.
 
 - An app started from the Dock doesn't have the `PATH` of your Terminal, so `Shell.environment` asks your shell for its variables first.
 - A transcript is other people's words, and some of them may sound like instructions. The standard command therefore gives Claude no tools and no connectors.
+- Jottings stand outside the transcript in what Claude gets. They're from the person who wants the report, so they may guide it; nothing inside the transcript may.
 - Claude Code normally keeps every conversation on disk. The standard command turns that off, so the transcript isn't stored a second time.
 - Names of voices you saved are not sent along: they belong to people who may not have been in this conversation.
 - The report is a file you may go on editing. The app shows the file as it is, moves it when the note gets a new name, fills in names given later, and ticks off tasks. It writes it anew only when you ask. The list of open tasks is read from these files; there's no other copy of it.
@@ -98,7 +107,7 @@ You forgot to start, and an app known for calls holds the microphone and plays s
 
 Reports written with version 1.1 or older also left a copy of the transcript with Claude Code; [the guide](guide.md#reports-by-claude) says where.
 
-Audio is held in memory for a minute and a half, longer only while a language is still being downloaded, and never written to disk. The app itself goes online only to download the speech models from Hugging Face. Claude Code sends the transcript and your names and jargon to Anthropic if you ask for a report, and the notes it reads if you use the skill in `skills/meeting-notes`.
+Audio is held in memory for a minute and a half, longer only while a language is still being downloaded, and never written to disk. The app itself goes online only to download the speech models from Hugging Face. Claude Code sends the transcript, your jottings and your names and jargon to Anthropic if you ask for a report, and the notes it reads if you use the skill in `skills/meeting-notes`.
 
 ## Building and testing
 

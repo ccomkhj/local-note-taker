@@ -89,6 +89,20 @@ public final class NoteStore {
         }
     }
 
+    /// The tasks in the report's file. Without the file there are none: that's the only place to tick them off.
+    public func tasks(of t: Transcript) -> [ReportTask] { reportFile(of: t).map(ReportTask.all) ?? [] }
+
+    /// Ticks a task off in the report's file, or brings it back. Looks for it in the file as it is now, and changes that
+    /// one character in place; if the task isn't there any more, nothing.
+    public func set(_ task: ReportTask.ID, done: Bool, in t: Transcript) throws {
+        guard let url = reportURL(t) else { return }
+        let f = try FileHandle(forUpdating: url)
+        defer { try? f.close() }
+        guard let change = ReportTask.change(task, done: done, in: try f.readToEnd() ?? Data()) else { return }
+        try f.seek(toOffset: UInt64(change.at))
+        try f.write(contentsOf: Data([change.to]))
+    }
+
     /// Removes the app's copy and returns the Markdown files there are, for the caller to move to the Trash.
     public func delete(_ t: Transcript) -> [URL] {
         try? FileManager.default.removeItem(at: file(t.id))

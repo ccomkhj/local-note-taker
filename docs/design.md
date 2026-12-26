@@ -76,7 +76,7 @@ This works on text, not sound. Apple's own echo cancellation was left out on pur
 - A transcript is other people's words, and some of them may sound like instructions. The standard command therefore gives Claude no tools and no connectors.
 - Claude Code normally keeps every conversation on disk. The standard command turns that off, so the transcript isn't stored a second time.
 - Names of voices you saved are not sent along: they belong to people who may not have been in this conversation.
-- The report is a file you may go on editing. The app shows the file as it is, moves it when the note gets a new name, and fills in names given later. It writes it anew only when you ask.
+- The report is a file you may go on editing. The app shows the file as it is, moves it when the note gets a new name, fills in names given later, and ticks off tasks. It writes it anew only when you ask. The list of open tasks is read from these files; there's no other copy of it.
 
 ## What is stored
 

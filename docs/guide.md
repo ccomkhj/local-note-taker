@@ -63,6 +63,8 @@ To go back to Claude, empty the command and press Return.
 
 The search field in the notes window looks through titles, names, transcripts and reports.
 
+**Open tasks**, above the notes, collects what's still to do from all reports, the latest meeting first. Click a task to open its meeting. Tick it off and the app ticks it off in the report's Markdown file. If you wrote your own template, have it write tasks as `- [ ] **Who**: what`.
+
 ## Good to know
 
 - **Headphones give the best result.** With loudspeakers, your microphone hears the others too. The app removes those doubled words, but it can't undo two people talking at once.

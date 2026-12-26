@@ -116,7 +116,7 @@ public enum Report {
         return out
     }
 
-    private static func item(_ s: String) -> (mark: String, text: String)? {
+    static func item(_ s: String) -> (mark: String, text: String)? {
         for p in ["- ", "* ", "+ "] where s.hasPrefix(p) {
             let t = String(s.dropFirst(2)).trimmingCharacters(in: .whitespaces)
             if t.hasPrefix("[ ] ") { return ("☐", String(t.dropFirst(4))) }

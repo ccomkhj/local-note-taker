@@ -123,9 +123,14 @@ enum DevTools {
         m.selection = m.notes.first?.id
         let plain = m.notes.last?.id
         m.recorder.showSample(Samples.live())
+        let tasks = scratchModel()
+        for t in Samples.notes() { tasks.addSample(t) }
+        tasks.page = .tasks
         let views: [(String, NSSize, AnyView)] = [
             ("library", NSSize(width: 980, height: 680), AnyView(LibraryView(model: m, recorder: m.recorder, settings: m.settings))),
             ("note", NSSize(width: 980, height: 680), AnyView(NoteView(model: m, note: m.note(plain)!, delete: {}))),
+            ("tasks", NSSize(width: 980, height: 680), AnyView(LibraryView(model: tasks, recorder: tasks.recorder, settings: tasks.settings))),
+            ("no-tasks", NSSize(width: 640, height: 400), AnyView(TasksView(model: scratchModel()))),
             ("offer", NSSize(width: 390, height: 66), AnyView(OfferView(app: "Zoom", shortcut: m.settings.shortcut.display, take: {}, dismiss: {}))),
             ("template", NSSize(width: 640, height: 560), AnyView(TemplateEditor(model: m) {})),
             ("live", NSSize(width: 370, height: 340), AnyView(LivePanel(model: m, recorder: m.recorder, settings: m.settings))),
@@ -233,6 +238,15 @@ enum Samples {
         b.speakers = [Speaker(id: "me", name: "Me"), Speaker(id: "s1", name: "Ben")]
         b.duration = 734
         b.lines = [Line(speaker: "s1", start: 1, end: 5, text: "Let's split the questions between us."), Line(speaker: "me", start: 6, end: 8, text: "I'll take the technical part.")]
+        b.report = """
+        # Interview prep
+
+        ## To do
+        - [ ] **Me**: write the technical questions, short enough for half an hour, and send them to **Ben** by Friday so that he can put both halves in order.
+        - [x] **Ben**: invite the candidate.
+        - [ ] **Nobody yet**: book a room.
+        - [ ] Find out whether the candidate can bring a laptop.
+        """
         var c = Transcript(title: "", startedAt: Date().addingTimeInterval(-6 * day), locale: "de-DE")
         c.speakers = [Speaker(id: "s1", name: "Speaker 1"), Speaker(id: "s2", name: "Speaker 2")]
         c.duration = 2411

@@ -220,7 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     @objc func showLibrary() {
-        if model.selection == nil { model.selection = model.notes.first?.id }
+        if model.page == nil { model.selection = model.notes.first?.id }
         show("Library", "Local Note Taker", resizable: true, LibraryView(model: model, recorder: recorder, settings: model.settings))
     }
     @objc private func showSettings() { show("Settings", "Settings", SettingsView(model: model, settings: model.settings)) }

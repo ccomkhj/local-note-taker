@@ -12,7 +12,13 @@ final class AppModel: ObservableObject {
 
     @Published private(set) var notes: [Transcript] = []
     @Published private(set) var voices: VoiceBook
-    @Published var selection: UUID?
+    /// What the notes window shows: a note, or the open tasks of all of them.
+    enum Page: Hashable { case note(UUID), tasks }
+    @Published var page: Page?
+    var selection: UUID? {
+        get { if case .note(let id)? = page { id } else { nil } }
+        set { page = newValue.map(Page.note) }
+    }
     @Published private(set) var languages: [Locale] = []
     @Published var shortcutTaken = false
     @Published var error: String?
@@ -193,7 +199,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func addSample(_ t: Transcript) { notes.append(persist(t)) }
+    func addSample(_ t: Transcript) {
+        notes.append(persist(t))
+        if let r = t.report { keep(r, t) }
+    }
 
     // MARK: Reports
 
@@ -247,6 +256,11 @@ final class AppModel: ObservableObject {
             notes[i].report = report
             self.error = "The report is safe in the app, but couldn't be written to \(settings.folder.path). \(error.localizedDescription)"
         }
+    }
+
+    func set(_ task: ReportTask.ID, done: Bool, in id: UUID) {
+        guard let t = note(id) else { return }
+        do { try store.set(task, done: done, in: t) } catch { self.error = "The report couldn't be changed. \(error.localizedDescription)" }
     }
 
     /// Names given after the report was written find their way into it.

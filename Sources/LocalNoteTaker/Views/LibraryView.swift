@@ -1,7 +1,7 @@
 import NotesCore
 import SwiftUI
 
-/// All notes on the left, the selected one on the right.
+/// All notes on the left, the selected one or the open tasks on the right.
 struct LibraryView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var recorder: Recorder
@@ -17,11 +17,12 @@ struct LibraryView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $model.selection) {
+            List(selection: $model.page) {
+                if !model.notes.isEmpty { Label("Open tasks", systemImage: "checklist").tag(AppModel.Page.tasks) }
                 ForEach(days, id: \.day) { d in
                     Section(Self.dayName(d.day)) {
                         ForEach(d.notes) { t in
-                            NoteRow(note: t).tag(t.id).contextMenu {
+                            NoteRow(note: t).tag(AppModel.Page.note(t.id)).contextMenu {
                                 Button("Copy") { model.copy(t) }
                                 Button("Show in Finder") { model.revealInFinder(t) }
                                 Divider()
@@ -37,7 +38,9 @@ struct LibraryView: View {
             .overlay { if found.isEmpty, !search.isEmpty { ContentUnavailableView.search(text: search) } }
             .safeAreaInset(edge: .bottom) { recordButton }
         } detail: {
-            if let t = model.note(model.selection) {
+            if model.page == .tasks {
+                TasksView(model: model)
+            } else if let t = model.note(model.selection) {
                 NoteView(model: model, note: t, highlight: search, delete: { deleting = t.id }).id(t.id)
             } else {
                 empty

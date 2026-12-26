@@ -31,3 +31,7 @@ cd local-note-taker
 - [Guide](docs/guide.md): using it, in the office, reports, limits, models and their licences
 - [Design](docs/design.md): how it works, building and testing
 - [Voice model](docs/voice-model.md) and [experiments](experiments/README.md): how well it does
+
+## Licence
+
+The code is [MIT](LICENSE). The speech models it downloads have [licences of their own](docs/guide.md#models).

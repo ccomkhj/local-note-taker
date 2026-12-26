@@ -103,7 +103,7 @@ The answer names the meetings it comes from. The skill is made for reading only:
 
 ## Models
 
-Downloaded from [Hugging Face](https://huggingface.co/handy-computer) and run by [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT). They come with licences of their own:
+Downloaded from [Hugging Face](https://huggingface.co/handy-computer) and run by [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT). If the connection breaks, the download goes on where it stopped. They come with licences of their own:
 
 | | For | Licence |
 |---|---|---|

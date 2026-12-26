@@ -52,6 +52,7 @@ There is no API key and nothing to set up: the app runs `claude -p` with the tem
 - **Not yet tried in live calls.** The whole path from live sound to the saved note is tested automatically, with synthetic voices played aloud and with recorded meetings. Do a short trial call before you rely on it.
 - **One language per call**, out of 14: Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese.
 - **Tell people you're taking notes.** In many places recording or transcribing a conversation without consent is illegal.
+- **Names and jargon help recognize English only.** In other languages the words you list in Settings don't change the transcript; they only help a report with the spelling.
 
 ## Models
 

@@ -56,7 +56,7 @@ struct SettingsView: View {
                 TextField("Your name", text: $settings.myName)
                 TextField("Names and jargon", text: $settings.vocabulary, prompt: Text("Kubernetes, Huijbregts, OKR"), axis: .vertical).lineLimit(1...4)
             } footer: {
-                Text("Unusual words the recognizer should expect, separated by commas.").font(.callout).foregroundStyle(.secondary)
+                Text("Unusual words to expect, separated by commas. They help recognize English, and help reports in any language with the spelling.").font(.callout).foregroundStyle(.secondary)
             }
             Section {
                 if model.voices.people.isEmpty { Text("Nobody yet").foregroundStyle(.secondary) }

@@ -82,9 +82,10 @@ P
   LONG=$(python3 -c "import wave,sys; w=wave.open(sys.argv[1]); print(w.getnframes()//w.getframerate()+1)" "$T/sys.wav")
   open -n "$PWD/build/Local Note Taker.app" --args --take-note $((LONG + 7))
   sleep 5; afplay "$T/sys.wav" & sleep $((LONG - 6)); screencapture -x "$SHOTS/live-real.png"; wait
-  for _ in $(seq 60); do ls "$HOME/Meeting Notes/"*.md >/dev/null 2>&1 && ! pgrep -x afplay >/dev/null && break; sleep 0.5; done
+  # GitHub's machines recognize speech several times slower than people talk.
+  for _ in $(seq 600); do ls "$HOME/Meeting Notes/"*.md >/dev/null 2>&1 && ! pgrep -x afplay >/dev/null && break; sleep 0.5; done
   sleep 5.5; screencapture -x "$SHOTS/note-real.png"
-  for _ in $(seq 60); do pgrep -x LocalNoteTaker >/dev/null || break; sleep 0.5; done
+  for _ in $(seq 240); do pgrep -x LocalNoteTaker >/dev/null || break; sleep 0.5; done
   pgrep -x LocalNoteTaker >/dev/null && { echo "✗ the app didn't quit"; bad=1; pkill -x LocalNoteTaker; }
   REPORT=$(ls "$HOME/Meeting Notes/"*"Release and documentation - Report.md"); cat "$REPORT"
   check "$REPORT" "Template and transcript arrived"

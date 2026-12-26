@@ -68,6 +68,7 @@ In the Markdown file jottings are quoted. A line that happens to begin with `>` 
 
 - Capture starts the moment you press the shortcut. If the recognizer needs a few seconds, the audio waits for it.
 - If recognition breaks off in the middle, a new recognizer continues after the last finished word; the audio since then is still in memory.
+- A slow Mac may need a while for the last words. The app waits as long as recognition gets on, and starts over only after a minute without any sign of it.
 - If there was speech after the last recognized word, the end is recognized once more before the note is saved.
 - If the app on a call plays but only digital silence arrives here, capture is opened again. If that doesn't help, the live transcript says so once and the menu bar icon turns orange until there's sound (`SilenceWatch`). It's a careful notice: with everybody muted it looks just the same.
 - When a device disappears or the default changes (AirPods!), capture reopens on the new one, and the hole is filled with silence so both tracks stay aligned.

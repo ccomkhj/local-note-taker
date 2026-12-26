@@ -1,6 +1,7 @@
 import CTranscribe
 import Foundation
 import NotesCore
+import os
 
 /// The seam to transcribe.cpp, which runs the speech models on this Mac: nothing else in the app knows about it.
 ///
@@ -15,6 +16,9 @@ final class Engine: @unchecked Sendable {
     fileprivate var diarizing: Set<OpaquePointer> = []
     private var users = 0
     private var isOver = false
+    private let alive = OSAllocatedUnfairLock(initialState: 0.0)
+    /// When it last got on with anything, for whichever track. A slow Mac may need long for a piece, but not for a word.
+    var aliveAt: Double { alive.withLock { $0 } }
 
     private init() {
         // Its running commentary is of no interest; failures come back as status codes.
@@ -22,9 +26,10 @@ final class Engine: @unchecked Sendable {
     }
 
     /// In order, without waiting for it.
-    func post(_ body: @escaping (Engine) -> Void) { queue.async { body(self) } }
+    func post(_ body: @escaping (Engine) -> Void) { queue.async { body(self); self.signOfLife() } }
+    private func signOfLife() { alive.withLock { $0 = HostClock.now } }
     func run<T>(_ body: @escaping (Engine) throws -> T) async throws -> T {
-        try await withCheckedThrowingContinuation { c in queue.async { c.resume(with: Result { try body(self) }) } }
+        try await withCheckedThrowingContinuation { c in queue.async { let r = Result { try body(self) }; self.signOfLife(); c.resume(with: r) } }
     }
 
     /// Keeps the models in memory until as many `release`s.
@@ -69,6 +74,9 @@ final class Engine: @unchecked Sendable {
         transcribe_session_params_init(&p)
         try Engine.check(transcribe_session_init(try model(f), &p, &s), "Preparing \(f.name)")
         sessions[f] = s!
+        // Asked after every word whether to stop. Never; but it shows that the work goes on.
+        transcribe_set_abort_callback(s, { Unmanaged<Engine>.fromOpaque($0!).takeUnretainedValue().signOfLife(); return false }, Unmanaged.passUnretained(self).toOpaque())
+        signOfLife() // loading takes a while, too
         return s!
     }
 

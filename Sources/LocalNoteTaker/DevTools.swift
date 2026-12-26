@@ -141,6 +141,7 @@ enum DevTools {
         ]
         for dark in [false, true] {
             for (name, size, view) in views {
+                m.recorder.showSample(Samples.live(), notice: name == "live" ? .unheardOthers : nil)
                 let w = NSWindow(contentRect: NSRect(origin: NSPoint(x: 80, y: 80), size: size), styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
                                  backing: .buffered, defer: false)
                 w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

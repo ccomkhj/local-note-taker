@@ -76,3 +76,43 @@ public struct StopRule: Sendable {
         quietFrom = now
     }
 }
+
+/// Notices when something plays but only digital silence arrives here, and decides what to do about it.
+public struct SilenceWatch: Sendable {
+    public enum Problem: Sendable { case notAllowed, unheard }
+    public struct Verdict: Equatable, Sendable {
+        /// Open the capture again. One opened before the permission was given stays silent; a new one doesn't.
+        public var reopen = false
+        /// As long as the others can't be heard.
+        public var problem: Problem?
+        /// Tell the user now.
+        public var say = false
+    }
+    private var silentSince: Double?, callSilentSince: Double?
+    private var reopenedAt = -Double.infinity
+    private var hasSaid = false
+    public init() {}
+
+    /// `heard` is when there was last any sound; `canSay`, that there's room for a notice.
+    public mutating func look(_ use: SoundUse, call: SoundUse.App?, at now: Double, heard: Double, isAllowed: Bool, canSay: Bool) -> Verdict {
+        var v = Verdict()
+        let silent = now - heard > 8
+        silentSince = silent && use.isAnythingPlaying ? silentSince ?? now : nil
+        // Other apps may well play silence. The one that's on a call is expected to be heard sooner or later.
+        callSilentSince = silent && (call.map(use.playing.contains) ?? false) ? callSilentSince ?? now : nil
+        guard let silentSince, now - silentSince > 6 else { return v }
+        if now - reopenedAt > 15 {
+            reopenedAt = now
+            v.reopen = true
+        }
+        if !isAllowed {
+            v.problem = .notAllowed
+            v.say = canSay
+        } else if let callSilentSince, now - callSilentSince >= 45 { // reopened several times by now
+            v.problem = .unheard
+            v.say = canSay && !hasSaid // once: maybe nobody is talking
+            hasSaid = hasSaid || v.say
+        }
+        return v
+    }
+}

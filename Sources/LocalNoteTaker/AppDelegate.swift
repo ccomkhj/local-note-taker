@@ -171,10 +171,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private func updateIcon(_ s: Recorder.State, _ elapsed: Double) {
         guard let b = status?.button else { return }
         let on = s == .recording || s == .starting
-        let name = on ? "record.circle.fill" : s == .finishing ? "ellipsis.circle" : "waveform"
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: on ? "Taking notes" : "Local Note Taker")
+        let deaf = on && recorder.cannotHearOthers
+        let name = deaf ? "exclamationmark.circle.fill" : on ? "record.circle.fill" : s == .finishing ? "ellipsis.circle" : "waveform"
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: deaf ? "Taking notes, but no sound from the others" : on ? "Taking notes" : "Local Note Taker")
         if on {
-            b.image = image?.withSymbolConfiguration(.init(paletteColors: [.white, .systemRed]))
+            b.image = image?.withSymbolConfiguration(.init(paletteColors: [.white, deaf ? .systemOrange : .systemRed]))
             b.title = " " + Transcript.clock(elapsed)
         } else {
             image?.isTemplate = true
@@ -265,6 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let active = recorder.isActive
+        if active, recorder.cannotHearOthers { menu.addItem(.sectionHeader(title: "No sound from the others")) }
         let toggle = item(active ? "Stop and Save" : "Take Notes", #selector(toggleRecording))
         toggle.isEnabled = recorder.state != .finishing
         toggle.badge = NSMenuItemBadge(string: model.settings.shortcut.display)

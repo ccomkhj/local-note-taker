@@ -85,6 +85,7 @@ The answer names the meetings it comes from. The skill is made for reading only:
 ## Good to know
 
 - **Headphones give the best result.** With loudspeakers, your microphone hears the others too. The app removes those doubled words, but it can't undo two people talking at once.
+- **An orange exclamation mark in the menu bar** means that nothing has been heard from the others for a while. Maybe they're just muted. If they are talking, switch **System Audio Recording** off and on for the app in System Settings, under Privacy & Security.
 - **Speaker separation makes mistakes**, mostly with short interjections, people talking over each other and very similar voices. [How well it does](voice-model.md).
 - **Not yet tried in live calls.** The whole path from live sound to the saved note is tested automatically, with synthetic voices played aloud and with recorded meetings. Do a short trial call before you rely on it.
 - **One language per call**, out of 14: Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese.

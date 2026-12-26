@@ -175,6 +175,10 @@ struct NoticeBar: View {
                 Text("Can't hear the others. Allow **System Audio Recording** for Local Note Taker.")
                 Spacer()
                 Button("Open Settings") { Permissions.openSettings(systemAudio: true) }.controlSize(.small)
+            case .unheardOthers:
+                Text("No sound from the others for a while. If they're talking, switch **System Audio Recording** off and on for Local Note Taker.")
+                Spacer()
+                Button("Open Settings") { Permissions.openSettings(systemAudio: true) }.controlSize(.small)
             case .noMicrophone:
                 Text("Can't hear you. Allow the **Microphone** for Local Note Taker, or connect one.")
                 Spacer()

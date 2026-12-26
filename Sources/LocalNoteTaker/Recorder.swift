@@ -15,6 +15,8 @@ final class Recorder: ObservableObject {
     let meters = Meters()
     /// Something the user should know while recording, such as a missing permission.
     @Published private(set) var notice: Notice?
+    /// The others play but nothing of them arrives. Stays when the notice is dismissed.
+    private(set) var cannotHearOthers = false
     /// The language of this recording.
     @Published private(set) var language = ""
     /// Leaves you out of the notes. Muting yourself in the call app can't be seen from here.
@@ -24,7 +26,7 @@ final class Recorder: ObservableObject {
     private(set) var stopReason = StopRule.Reason.callEnded
 
     enum Notice: Equatable {
-        case noSystemAudio, noMicrophone, silentMicrophone, downloading(Double), failed(String)
+        case noSystemAudio, unheardOthers, noMicrophone, silentMicrophone, downloading(Double), failed(String)
     }
 
     @MainActor final class Meters: ObservableObject {
@@ -59,8 +61,7 @@ final class Recorder: ObservableObject {
     /// People were talking here before any call began, so the end of a call isn't the end of the conversation.
     private var beganInRoom = false
     private var warnedAboutMicrophone = false
-    private var lastReopen = 0.0
-    private var playingSilentlySince: Double?
+    private var silenceWatch = SilenceWatch()
 
     init(settings: Settings, store: NoteStore, model: VoiceModel?) {
         self.settings = settings
@@ -100,7 +101,8 @@ final class Recorder: ObservableObject {
         lastMicWord = 0
         beganInRoom = false
         warnedAboutMicrophone = false
-        playingSilentlySince = nil
+        silenceWatch = SilenceWatch()
+        cannotHearOthers = false
         takes = [:]
         language = settings.languages[0]
         origin = HostClock.now
@@ -324,19 +326,12 @@ final class Recorder: ObservableObject {
             notice = .silentMicrophone
         }
 
-        // Another app is playing and we get pure digital silence: the permission is missing.
         let heard = pipes[.system]?.heardAt ?? -1
-        if use.isAnythingPlaying, now - max(heard, origin) > 8 {
-            if playingSilentlySince == nil { playingSilentlySince = now }
-            if now - playingSilentlySince! > 6 {
-                if Permissions.systemAudio != .granted, notice == nil { notice = .noSystemAudio }
-                // A tap opened before the permission was given stays silent; a new one doesn't.
-                if now - lastReopen > 15 { lastReopen = now; captures.last?.reopen() }
-            }
-        } else {
-            playingSilentlySince = nil
-            if notice == .noSystemAudio, heard > origin { notice = nil }
-        }
+        let v = silenceWatch.look(use, call: stopRule.call, at: now, heard: max(heard, origin), isAllowed: Permissions.systemAudio == .granted, canSay: notice == nil)
+        cannotHearOthers = v.problem != nil
+        if v.reopen { captures.last?.reopen() }
+        if v.problem == nil, notice == .unheardOthers || (notice == .noSystemAudio && heard > origin) { notice = nil }
+        if v.say { notice = v.problem == .notAllowed ? .noSystemAudio : .unheardOthers }
     }
 
     /// Hears the whole room, except in a call taken alone: there, only the person at the microphone should count.
@@ -400,7 +395,8 @@ final class Recorder: ObservableObject {
     }
 
     /// For screenshots.
-    func showSample(_ t: Transcript) {
+    func showSample(_ t: Transcript, notice: Notice? = nil) {
+        self.notice = notice
         stoppingIn = 24
         state = .recording
         transcript = t

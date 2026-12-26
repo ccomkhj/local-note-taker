@@ -8,7 +8,7 @@ Press **⌃⌥K T** when a call starts, press it again when it's over, and the t
 
 - **Any call app**, and meetings in a room. Nothing joins the call.
 - **On your Mac.** Audio is never saved, and there is no account.
-- **Reports by Claude, if you like.** Only then does the transcript leave your Mac.
+- **Reports by Claude, if you like.** Only then do the transcript and the notes you typed leave your Mac.
 
 ## Install
 

@@ -1,7 +1,7 @@
 import NotesCore
 import SwiftUI
 
-/// All notes on the left, the selected one on the right.
+/// All notes on the left, the selected one or the open tasks on the right.
 struct LibraryView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var recorder: Recorder
@@ -9,14 +9,7 @@ struct LibraryView: View {
     @State private var search = ""
     @State private var deleting: UUID?
 
-    private var found: [Transcript] {
-        let q = search.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return model.notes }
-        return model.notes.filter { t in
-            t.title.localizedStandardContains(q) || t.speakers.contains { $0.name.localizedStandardContains(q) }
-                || t.lines.contains { $0.text.localizedStandardContains(q) } || t.report?.localizedStandardContains(q) == true
-        }
-    }
+    private var found: [Transcript] { model.store.find(search, in: model.notes) }
 
     private var days: [(day: Date, notes: [Transcript])] {
         Dictionary(grouping: found) { Calendar.current.startOfDay(for: $0.startedAt) }.sorted { $0.key > $1.key }.map { ($0.key, $0.value) }
@@ -24,11 +17,12 @@ struct LibraryView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $model.selection) {
+            List(selection: $model.page) {
+                if !model.notes.isEmpty { Label("Open tasks", systemImage: "checklist").tag(AppModel.Page.tasks) }
                 ForEach(days, id: \.day) { d in
                     Section(Self.dayName(d.day)) {
                         ForEach(d.notes) { t in
-                            NoteRow(note: t).tag(t.id).contextMenu {
+                            NoteRow(note: t).tag(AppModel.Page.note(t.id)).contextMenu {
                                 Button("Copy") { model.copy(t) }
                                 Button("Show in Finder") { model.revealInFinder(t) }
                                 Divider()
@@ -44,7 +38,9 @@ struct LibraryView: View {
             .overlay { if found.isEmpty, !search.isEmpty { ContentUnavailableView.search(text: search) } }
             .safeAreaInset(edge: .bottom) { recordButton }
         } detail: {
-            if let t = model.note(model.selection) {
+            if model.page == .tasks {
+                TasksView(model: model)
+            } else if let t = model.note(model.selection) {
                 NoteView(model: model, note: t, highlight: search, delete: { deleting = t.id }).id(t.id)
             } else {
                 empty
@@ -99,7 +95,7 @@ private struct NoteRow: View {
             Text(note.title).fontWeight(.medium).lineLimit(1)
             Text("\(note.startedAt.formatted(date: .omitted, time: .shortened)) · \(Transcript.clock(note.duration))")
                 .font(.caption).foregroundStyle(.secondary)
-            if let l = note.lines.first { Text(l.text).font(.caption).foregroundStyle(.tertiary).lineLimit(1) }
+            if let s = note.lines.first?.text ?? note.jottings.first?.text { Text(s).font(.caption).foregroundStyle(.tertiary).lineLimit(1) }
         }
         .padding(.vertical, 3)
     }
@@ -135,8 +131,8 @@ struct NoteView: View {
                         }
                     } else if let report { ReportView(text: report, title: note.title) }
                 } else {
-                    ForEach(note.lines) { line in
-                        LineView(model: model, note: note, line: line, highlight: highlight, isEditing: .init(get: { editing == line.id }, set: { editing = $0 ? line.id : nil }))
+                    ForEach(note.entries) { e in
+                        EntryView(model: model, note: note, entry: e, highlight: highlight, isEditing: .init(get: { editing == e.id }, set: { editing = $0 ? e.id : nil }))
                     }
                 }
             }
@@ -148,7 +144,8 @@ struct NoteView: View {
         .toolbar {
             ToolbarItemGroup {
                 Button { if model.settings.agreedToReports, report == nil { write() } else { asking = true } } label: { Label("Write Report", systemImage: "text.badge.star") }
-                    .disabled(isWriting).keyboardShortcut("r").help(report == nil ? "Have Claude write a report (⌘R)" : "Write the report again (⌘R)")
+                    .disabled(isWriting || note.lines.isEmpty).keyboardShortcut("r")
+                    .help(note.lines.isEmpty ? "Nothing was said that a report could be about" : report == nil ? "Have Claude write a report (⌘R)" : "Write the report again (⌘R)")
                 Button { copy() } label: { Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") }
                     .keyboardShortcut("c", modifiers: [.command, .shift]).help(shown == nil ? "Copy the whole transcript (⇧⌘C)" : "Copy the report (⇧⌘C)")
                 Button { model.revealInFinder(note, report: shown != nil) } label: { Label("Show in Finder", systemImage: "folder") }.help("Show the Markdown file")
@@ -164,7 +161,7 @@ struct NoteView: View {
         .confirmationDialog(report == nil ? "Let Claude write the report?" : "Write the report again?", isPresented: $asking) {
             Button("Write Report") { model.settings.agreedToReports = true; write() }
         } message: {
-            Text(report == nil ? "The transcript goes to Claude, through Claude Code on this Mac and with your own account. Audio never does. You can change the instructions in Settings."
+            Text(report == nil ? "The transcript, the notes you typed and your names and jargon go to Claude, through Claude Code on this Mac and with your own account. Audio never does. You can change the instructions in Settings."
                  : "The new one replaces the current report, including changes you made to it.")
         }
     }
@@ -269,10 +266,11 @@ private struct NameForm: View {
     }
 }
 
-private struct LineView: View {
+/// Something said, with its speaker, or something typed.
+private struct EntryView: View {
     @ObservedObject var model: AppModel
     var note: Transcript
-    var line: Line
+    var entry: Transcript.Entry
     var highlight: String
     @Binding var isEditing: Bool
     @State private var draft = ""
@@ -280,57 +278,70 @@ private struct LineView: View {
     @FocusState private var focused: Bool
 
     var body: some View {
+        switch entry {
+        case .line(let l): row(note.name(of: l.speaker), note.color(of: l.speaker), l.start, l.text) { Avatar(name: note.name(of: l.speaker), color: note.color(of: l.speaker), size: 30) }
+        case .jotting(let j): row(Jotting.label, .secondary, j.at, j.text) { Image(systemName: "pencil").foregroundStyle(.secondary).frame(width: 30, height: 20).accessibilityHidden(true) }.jottingBox(padding: 10).padding(.horizontal, -10) // the text stays in line with what was said
+        }
+    }
+
+    private func row(_ name: String, _ color: Color, _ start: Double, _ text: String, @ViewBuilder badge: () -> some View) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Avatar(name: note.name(of: line.speaker), color: note.color(of: line.speaker), size: 30)
+            badge()
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
-                    Text(note.name(of: line.speaker)).fontWeight(.semibold).foregroundStyle(note.color(of: line.speaker))
-                    Text(Transcript.clock(line.start)).font(.caption).monospacedDigit().foregroundStyle(.tertiary)
+                    Text(name).fontWeight(.semibold).foregroundStyle(color)
+                    Text(Transcript.clock(start)).font(.caption).monospacedDigit().foregroundStyle(.tertiary)
                     Spacer()
-                    Menu { actions } label: { Image(systemName: "ellipsis") }
+                    Menu { actions(text) } label: { Image(systemName: "ellipsis") }
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().opacity(hovering ? 1 : 0)
-                        .accessibilityLabel("Line actions")
+                        .accessibilityLabel("Actions")
                 }
                 if isEditing {
                     TextField("", text: $draft, axis: .vertical).textFieldStyle(.roundedBorder).focused($focused)
                         .onSubmit(save).onExitCommand { isEditing = false }
-                        .onAppear { draft = line.text; focused = true }
+                        .onAppear { draft = text; focused = true }
                         .onChange(of: focused) { if !focused { save() } }
                 } else {
-                    Text(highlighted).textSelection(.enabled).lineSpacing(3).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(highlighted(text)).textSelection(.enabled).lineSpacing(3).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .contextMenu { actions }
+        .contextMenu { actions(text) }
     }
 
-    @ViewBuilder private var actions: some View {
-        Menu("Said by") {
-            ForEach(note.speakers) { s in
-                Button { model.reassign(line.id, in: note.id, to: s.id) } label: {
-                    if s.id == line.speaker { Label(s.name, systemImage: "checkmark") } else { Text(s.name) }
+    @ViewBuilder private func actions(_ text: String) -> some View {
+        if case .line(let line) = entry {
+            Menu("Said by") {
+                ForEach(note.speakers) { s in
+                    Button { model.reassign(line.id, in: note.id, to: s.id) } label: {
+                        if s.id == line.speaker { Label(s.name, systemImage: "checkmark") } else { Text(s.name) }
+                    }
                 }
+                Divider()
+                Button("Someone else") { model.reassign(line.id, in: note.id, to: nil) }
             }
-            Divider()
-            Button("Someone else") { model.reassign(line.id, in: note.id, to: nil) }
         }
         Button("Edit text") { isEditing = true }
-        Button("Copy line") {
+        Button("Copy text") {
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(line.text, forType: .string)
+            NSPasteboard.general.setString(text, forType: .string)
+        }
+        if case .jotting = entry {
+            Divider()
+            Button("Delete", role: .destructive) { model.editText(entry.id, in: note.id, to: "") }
         }
     }
 
     private func save() {
         guard isEditing else { return }
         isEditing = false
-        model.editText(line.id, in: note.id, to: draft)
+        model.editText(entry.id, in: note.id, to: draft)
     }
 
-    private var highlighted: AttributedString {
-        var a = AttributedString(line.text)
+    private func highlighted(_ text: String) -> AttributedString {
+        var a = AttributedString(text)
         let q = highlight.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return a }
         var from = a.startIndex

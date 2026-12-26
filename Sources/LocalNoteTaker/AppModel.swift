@@ -12,7 +12,13 @@ final class AppModel: ObservableObject {
 
     @Published private(set) var notes: [Transcript] = []
     @Published private(set) var voices: VoiceBook
-    @Published var selection: UUID?
+    /// What the notes window shows: a note, or the open tasks of all of them.
+    enum Page: Hashable { case note(UUID), tasks }
+    @Published var page: Page?
+    var selection: UUID? {
+        get { if case .note(let id)? = page { id } else { nil } }
+        set { page = newValue.map(Page.note) }
+    }
     @Published private(set) var languages: [Locale] = []
     @Published var shortcutTaken = false
     @Published var error: String?
@@ -63,7 +69,7 @@ final class AppModel: ObservableObject {
     // MARK: Notes
 
     private func finished(_ t: Transcript, me: Speaker?) {
-        guard !t.lines.isEmpty else {
+        guard !t.isEmpty else {
             _ = store.delete(t)
             // Pressed by accident: no fuss. After a real recording, an empty result needs explaining.
             if t.duration > 10 {
@@ -79,6 +85,10 @@ final class AppModel: ObservableObject {
         let saved = persist(t)
         notes.insert(saved, at: 0)
         selection = saved.id
+        if t.lines.isEmpty, t.duration > 10 {
+            error = "No speech was heard, so the note only has what you typed. If somebody did talk, check the microphone and the language in Settings."
+            showNote(saved.id)
+        }
         if settings.copyWhenDone { copy(saved) }
         if settings.openWhenDone { showNote(saved.id) }
         // A few words by accident aren't worth a report.
@@ -96,7 +106,7 @@ final class AppModel: ObservableObject {
     /// If the app was quit or crashed while recording, keep what it had.
     private func recoverInterrupted() {
         for i in notes.indices.reversed() where !notes[i].isFinished {
-            if notes[i].lines.isEmpty {
+            if notes[i].isEmpty {
                 _ = store.delete(notes.remove(at: i))
             } else {
                 notes[i].isFinished = true
@@ -160,13 +170,8 @@ final class AppModel: ObservableObject {
         edit(id) { $0.reassign(line: line, to: speaker); $0.refreshTitle() }
     }
 
-    func editText(_ line: UUID, in id: UUID, to text: String) {
-        edit(id) { t in
-            guard let i = t.lines.firstIndex(where: { $0.id == line }) else { return }
-            let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if s.isEmpty { t.lines.remove(at: i) } else { t.lines[i].text = s }
-        }
-    }
+    /// Corrects a line or a typed note; without text it goes away.
+    func editText(_ entry: UUID, in id: UUID, to text: String) { edit(id) { $0.setText(of: entry, to: text) } }
 
     func delete(_ id: UUID) {
         guard let i = notes.firstIndex(where: { $0.id == id }) else { return }
@@ -193,7 +198,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func addSample(_ t: Transcript) { notes.append(persist(t)) }
+    func addSample(_ t: Transcript) {
+        notes.append(persist(t))
+        if let r = t.report { keep(r, t) }
+    }
 
     // MARK: Reports
 
@@ -210,7 +218,7 @@ final class AppModel: ObservableObject {
     /// Gives template and transcript to `claude -p` (or whatever the settings say) and keeps the answer with the note.
     func writeReport(_ id: UUID) {
         guard writing[id] == nil, let t = note(id), !t.lines.isEmpty else { return }
-        let prompt = Report.prompt(template: template, transcript: t), command = settings.reportCommand, names = t.speakers
+        let prompt = Report.prompt(template: template, words: settings.words, transcript: t), command = settings.reportCommand, names = t.speakers
         writing[id] = Task {
             defer { writing[id] = nil }
             do {
@@ -247,6 +255,11 @@ final class AppModel: ObservableObject {
             notes[i].report = report
             self.error = "The report is safe in the app, but couldn't be written to \(settings.folder.path). \(error.localizedDescription)"
         }
+    }
+
+    func set(_ task: ReportTask.ID, done: Bool, in id: UUID) {
+        guard let t = note(id) else { return }
+        do { try store.set(task, done: done, in: t) } catch { self.error = "The report couldn't be changed. \(error.localizedDescription)" }
     }
 
     /// Names given after the report was written find their way into it.

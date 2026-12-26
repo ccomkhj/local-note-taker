@@ -35,6 +35,37 @@ import Testing
     @Test func expectedNamesNeedOneVoiceOnly() {
         #expect(decide("Ask cube control.", "ask kubectl control", "ask cube control", terms: ["kubectl"]) == "Ask kubectl control.")
     }
+    @Test func aNameOfSeveralWordsNeedsOneVoiceOnly() {
+        let t = ["Huijo Kim"]
+        #expect(decide("Ask Hugo Gim, please.", "ask hugo gim please", "ask huijo kim please", terms: t) == "Ask Huijo Kim, please.")
+        #expect(decide("Ask huijo kim about it.", "ask hugo gim about it", "", terms: t) == "Ask Huijo Kim about it.")
+        // The lead has one word for both, whether one or both of the others know better.
+        #expect(decide("Then Hyokim, said so.", "then hyokim said so", "then Huijo Kim said so", terms: t) == "Then Huijo Kim, said so.")
+        #expect(decide("Then Hyokim said so.", "then huijo kim said so", "then Huijo Kim said so", terms: t) == "Then Huijo Kim said so.")
+        #expect(decide("Kim said so.", "kim said so", "huijo kim said so", terms: ["Kim"] + t) == "Huijo Kim said so.")
+        // Written as one word.
+        #expect(decide("Look at Datadog.", "look at datadog", "look at datadog", terms: ["Data Dog"]) == "Look at Data Dog.")
+    }
+    @Test func aPartOfANameIsNoName() {
+        let t = ["Huijo Kim", "Will Smith"]
+        for s in ["Tim said it will rain.", "Him and Tim will go, right?"] {
+            #expect(decide(s, s.replacingOccurrences(of: "Tim", with: "kim"), s, terms: t) == s)
+            #expect(decide(s, s.replacingOccurrences(of: "Tim", with: "huijo"), s, terms: t) == s)
+        }
+        // Both parts, but not next to each other.
+        #expect(decide("You go and Tim stays.", "huijo and kim stays now", "you go and tim stays", terms: t) == "You go and Tim stays.")
+        // A name takes no more words than it has itself, and no figures.
+        #expect(decide("Hugh Joe Kim is here.", "huijo kim is here now", "hugh joe kim is here", terms: t) == "Hugh Huijo Kim is here.")
+        #expect(decide("Give 20 him.", "give huijo kim", "give 20 him", terms: t) == "Give 20 him.")
+        // Heard where the lead has nothing: one alone doesn't add words.
+        #expect(decide("So we all go now then, right, okay, let us go now.", "so we all go now then right okay let us go now huijo kim", "", terms: t) == "So we all go now then, right, okay, let us go now.")
+    }
+    @Test func aNameSharesTheTimeOfWhatItReplaces() {
+        let w = WordVote.decide(words("Then Hyokim said so."), ["then huijo kim said so", "then hyokim said so"], terms: ["Huijo Kim"])
+        #expect(w.map(\.text) == [" Then", " Huijo", " Kim", " said", " so."])
+        #expect(w[1].start == 1 && abs(w[2].end - 1.8) < 0.001 && w[3].start == 2)
+        #expect(w.allSatisfy { $0.end > $0.start } && zip(w, w.dropFirst()).allSatisfy { $0.end <= $1.start })
+    }
     @Test func copesWithNothing() {
         #expect(decide("", "a b", "a b") == "")
         #expect(decide("Still here.", "", "") == "Still here.")

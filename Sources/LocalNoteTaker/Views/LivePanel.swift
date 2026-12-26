@@ -15,8 +15,10 @@ struct LivePanel: View {
             header
             Divider()
             if let n = recorder.notice { NoticeBar(notice: n, dismiss: recorder.dismissNotice) }
-            if let s = recorder.stoppingIn { callEnded(s) }
+            if let s = recorder.stoppingIn { stopping(s) }
             lines
+            Divider()
+            field
         }
         .frame(minWidth: 300, idealWidth: 360, minHeight: 180, idealHeight: 340)
         .background(.regularMaterial)
@@ -59,9 +61,9 @@ struct LivePanel: View {
         .padding(.horizontal, 12).padding(.vertical, 9)
     }
 
-    private func callEnded(_ s: Int) -> some View {
+    private func stopping(_ s: Int) -> some View {
         HStack {
-            Text(recorder.stopReason == .callEnded ? "The call seems to be over. Stopping in \(s) s." : "Nobody has talked for a while. Stopping in \(s) s.").font(.callout)
+            Text("\(recorder.stopReason.text) Stopping in \(s) s.").font(.callout)
             Spacer()
             Button("Keep going") { recorder.keepRecording() }.controlSize(.small)
         }
@@ -69,20 +71,32 @@ struct LivePanel: View {
         .background(Color.orange.opacity(0.15))
     }
 
+    private var field: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "pencil").font(.system(size: 11)).foregroundStyle(.secondary).accessibilityHidden(true)
+            JottingField(text: recorder.draft.text, placeholder: "Note what matters to you", onType: recorder.type, onReturn: recorder.jot)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .help("Click to type a note. It's kept with the transcript and tells a report what matters to you. Return keeps it and gives the keyboard back to your call.")
+    }
+
     private var lines: some View {
         ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: 9) {
                     let t = recorder.transcript
-                    ForEach(t?.lines.suffix(80) ?? []) { l in
-                        LiveLine(name: t!.name(of: l.speaker), color: t!.color(of: l.speaker), text: l.text)
+                    ForEach(t?.entries.suffix(80) ?? []) { e in
+                        switch e {
+                        case .line(let l): LiveLine(name: t!.name(of: l.speaker), color: t!.color(of: l.speaker), text: l.text)
+                        case .jotting(let j): LiveJotting(text: j.text)
+                        }
                     }
                     ForEach([Track.system, .mic], id: \.self) { track in
                         if let p = recorder.partial[track], !p.isEmpty {
                             LiveLine(name: track == .mic ? settings.displayName : "…", color: .secondary, text: p, isPartial: true)
                         }
                     }
-                    if t?.lines.isEmpty ?? true, recorder.partial.values.allSatisfy(\.isEmpty) {
+                    if t?.isEmpty ?? true, recorder.partial.values.allSatisfy(\.isEmpty) {
                         Text(recorder.state == .starting ? "Getting ready… you can already talk." : "Listening…")
                             .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 36)
                     }
@@ -100,6 +114,7 @@ struct LivePanel: View {
             }
             .onChange(of: recorder.partial) { if !isReadingBack { scroll.scrollTo("end", anchor: .bottom) } }
             .onChange(of: recorder.transcript?.lines.last?.text) { if !isReadingBack { scroll.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: recorder.transcript?.jottings.count) { if !isReadingBack { scroll.scrollTo("end", anchor: .bottom) } }
         }
     }
 }
@@ -114,6 +129,17 @@ private struct LiveLine: View {
             .font(.system(size: 13))
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
+    }
+}
+
+private struct LiveJotting: View {
+    var text: String
+    var body: some View {
+        Label { Text(text).textSelection(.enabled) } icon: { Image(systemName: "pencil").foregroundStyle(.secondary) }
+            .font(.system(size: 13))
+            .jottingBox(padding: 7)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(Jotting.label): \(text)")
     }
 }
 
@@ -175,6 +201,10 @@ struct NoticeBar: View {
                 Text("Can't hear the others. Allow **System Audio Recording** for Local Note Taker.")
                 Spacer()
                 Button("Open Settings") { Permissions.openSettings(systemAudio: true) }.controlSize(.small)
+            case .unheardOthers:
+                Text("No sound from the others for a while. If they're talking, switch **System Audio Recording** off and on for Local Note Taker.")
+                Spacer()
+                Button("Open Settings") { Permissions.openSettings(systemAudio: true) }.controlSize(.small)
             case .noMicrophone:
                 Text("Can't hear you. Allow the **Microphone** for Local Note Taker, or connect one.")
                 Spacer()
@@ -197,6 +227,30 @@ struct NoticeBar: View {
         .font(.callout)
         .padding(.horizontal, 12).padding(.vertical, 7)
         .background(Color.yellow.opacity(0.18))
+    }
+}
+
+extension StopRule.Reason {
+    var text: String { self == .callEnded ? "The call seems to be over." : "Nobody has talked for a while." }
+}
+
+/// Appears before a recording stops by itself, if the live transcript is hidden.
+struct CountdownView: View {
+    @ObservedObject var recorder: Recorder
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "stop.circle").font(.system(size: 18)).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(recorder.stopReason.text).fontWeight(.semibold)
+                Text("Your notes stop in \(recorder.stoppingIn ?? 0) s.").font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button("Keep going") { recorder.keepRecording() }
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.regularMaterial)
+        .ignoresSafeArea()
     }
 }
 

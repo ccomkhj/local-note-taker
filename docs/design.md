@@ -11,13 +11,15 @@ Mac's sound ─► 16 kHz ──► speech recognition ──────► wor
 
 Your microphone and the Mac's sound output are captured and transcribed separately. That alone settles the most important question, you or somebody else, without guessing. It also makes the app independent of the call software: a Core Audio *process tap* hears whatever the Mac plays, whether it comes from Zoom, a Slack huddle or a browser tab. No virtual audio driver, no bot in the meeting, no screen recording permission.
 
+Some apps, Firefox for one, have macOS clean up your voice in a call. As long as they do, the Mac's own microphone gives every other app its bare signal, which is far too quiet. The app notices and brings it back to the usual level (`BareMicrophone`). No other microphone is touched.
+
 The tap also hears music, videos and notification sounds. Speech in those ends up in the note.
 
 ## Speech recognition
 
 Open models, run on the Mac's graphics chip by [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp). `ModelStore.swift` lists them, downloads each once at a fixed version and checks it. Only `Engine.swift` knows the library, so it can be exchanged.
 
-The sound is cut in pauses into pieces of up to half a minute (`Chunker.swift`). In English three recognizers write down each piece and decide together (`WordVote.swift`): two that agree can correct the first, but not remove its words, because in lively talk the others skip more than the first one makes up. Other languages have the first recognizer only. Words you expect, such as names, count as soon as one recognizer hears them.
+The sound is cut in pauses into pieces of up to half a minute (`Chunker.swift`). In English three recognizers write down each piece and decide together (`WordVote.swift`): two that agree can correct the first, but not remove its words, because in lively talk the others skip more than the first one makes up. Words you expect, such as names, count as soon as one recognizer hears them. A name of several words has to be heard as a whole: "Kim" alone doesn't turn anything into "Huijo Kim". Other languages have the first recognizer only, and that one isn't given those words.
 
 Apple's recognizer was used before. It needed macOS 26, and on the test machine it matched far fewer words of a meeting; see [experiments](../experiments/README.md).
 
@@ -54,27 +56,46 @@ With loudspeakers, the microphone hears the others as well. `EchoFilter` compare
 
 This works on text, not sound. Apple's own echo cancellation was left out on purpose: switching it on turns down the volume of other apps, which means your call.
 
+## What you type
+
+A jotting is kept apart from the lines, because nobody said it: speakers, turns, echo removal and voices never see it, and making the lines anew, after every word and once more at the end, doesn't touch it. It gets its place by the time typing began.
+
+The live transcript floats over the call, and most of what's clicked there must not take the keyboard away from it. So its window refuses the keyboard, except after a click into the text field (`LiveWindow`).
+
+In the Markdown file jottings are quoted. A line that happens to begin with `>` is escaped there, so nothing that was said can look typed.
+
 ## Staying alive
 
 - Capture starts the moment you press the shortcut. If the recognizer needs a few seconds, the audio waits for it.
 - If recognition breaks off in the middle, a new recognizer continues after the last finished word; the audio since then is still in memory.
 - If there was speech after the last recognized word, the end is recognized once more before the note is saved.
+- If the app on a call plays but only digital silence arrives here, capture is opened again. If that doesn't help, the live transcript says so once and the menu bar icon turns orange until there's sound (`SilenceWatch`). It's a careful notice: with everybody muted it looks just the same.
 - When a device disappears or the default changes (AirPods!), capture reopens on the new one, and the hole is filled with silence so both tracks stay aligned.
 - The note is saved every ten seconds while recording. After a crash it's there at the next launch.
 
+## Knowing when it's on
+
+You forgot to start, and an app known for calls holds the microphone and plays sound at the same time: then the app offers to take notes (`CallOffer`). A voice message only does one of the two. Browsers do both in different processes, so it's the app that counts.
+
 ## Knowing when it's over
 
-- After a call: the call app lets go of the microphone and there are 40 seconds without words from the others. If people were talking in the room anyway, their words count as well.
+- After a call: the call app lets go of the microphone and stops playing, and there are 40 seconds without words from the others. If people were talking in the room anyway, their words count as well. Letting go alone isn't enough, because some apps do that whenever you mute yourself.
+- Some apps go on playing silence after a call. Then it takes 20 minutes without words from the others.
 - Without a call: 20 minutes without words.
 - When the Mac goes to sleep. What's said after waking up belongs to something else.
 
+`StopRule` in `CallWatch.swift` decides this. Before it stops, a countdown lets you go on. It's in the live transcript, or in a small window of its own if that's hidden.
+
 ## Reports
 
-`Report.swift` puts the template and the transcript together and hands them to a command, normally `claude -p`, on its standard input. Whatever comes back on the standard output is the report. That's the whole interface: no API, no key, and any other program that works like this will do.
+`Report.swift` puts the template, the names and jargon from the settings, the jottings and the transcript together and hands them to a command, normally `claude -p`, on its standard input. Whatever comes back on the standard output is the report. That's the whole interface: no API, no key, and any other program that works like this will do.
 
 - An app started from the Dock doesn't have the `PATH` of your Terminal, so `Shell.environment` asks your shell for its variables first.
 - A transcript is other people's words, and some of them may sound like instructions. The standard command therefore gives Claude no tools and no connectors.
-- The report is a file you may go on editing. The app shows the file as it is, moves it when the note gets a new name, and fills in names given later. It writes it anew only when you ask.
+- Jottings stand outside the transcript in what Claude gets. They're from the person who wants the report, so they may guide it; nothing inside the transcript may.
+- Claude Code normally keeps every conversation on disk. The standard command turns that off, so the transcript isn't stored a second time.
+- Names of voices you saved are not sent along: they belong to people who may not have been in this conversation.
+- The report is a file you may go on editing. The app shows the file as it is, moves it when the note gets a new name, fills in names given later, and ticks off tasks. It writes it anew only when you ask. The list of open tasks is read from these files; there's no other copy of it.
 
 ## What is stored
 
@@ -84,7 +105,9 @@ This works on text, not sound. Apple's own echo cancellation was left out on pur
 | `~/Library/Application Support/Local Note Taker/Transcripts` | the same notes with speakers and times, for the app |
 | `~/Library/Application Support/Local Note Taker/voices.json` | fingerprints of the voices you named, and your own |
 
-Audio is held in memory for a minute and a half, longer only while a language is still being downloaded, and never written to disk. The app itself goes online only to download the speech models from Hugging Face. Claude Code, if you ask for reports, sends the transcript to Anthropic.
+Reports written with version 1.1 or older also left a copy of the transcript with Claude Code; [the guide](guide.md#reports-by-claude) says where.
+
+Audio is held in memory for a minute and a half, longer only while a language is still being downloaded, and never written to disk. The app itself goes online only to download the speech models from Hugging Face. Claude Code sends the transcript, your jottings and your names and jargon to Anthropic if you ask for a report, and the notes it reads if you use the skill in `skills/meeting-notes`.
 
 ## Building and testing
 

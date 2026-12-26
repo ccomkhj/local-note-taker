@@ -3,6 +3,27 @@ import Combine
 import NotesCore
 import SwiftUI
 
+/// A small window over the call. Not even a click on it takes the keyboard away from the call.
+private final class FloatingPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+
+    init(_ title: String, _ view: some View) {
+        let size = NSSize(width: 390, height: 66)
+        super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView], backing: .buffered, defer: false)
+        titleVisibility = .hidden
+        titlebarAppearsTransparent = true
+        level = .floating
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        self.title = title
+        contentView = NSHostingView(rootView: view)
+        setContentSize(size)
+        if let s = NSScreen.main?.visibleFrame { setFrameOrigin(NSPoint(x: s.maxX - frame.width - 16, y: s.maxY - frame.height - 16)) }
+        orderFrontRegardless()
+    }
+}
+
 /// Menu bar item, windows and app lifecycle.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
@@ -12,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var windows: [String: NSWindow] = [:]
     private var watching: Set<AnyCancellable> = []
     private var offer: NSPanel?
+    private var countdown: NSPanel?
     private var isArmed = false
     private var recorder: Recorder { model.recorder }
 
@@ -37,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         recorder.$notice.removeDuplicates().sink { [weak self] n in
             if case .failed(let s) = n, self?.recorder.state != .recording { self?.model.error = s; self?.showLibrary() }
         }.store(in: &watching)
+        recorder.$stoppingIn.removeDuplicates().sink { [weak self] s in self?.showCountdown(s != nil) }.store(in: &watching)
         model.hotKeys.onArm = { [weak self] on in
             guard let self else { return }
             isArmed = on
@@ -72,38 +95,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// Offers to take notes once per call, for those who forget.
     private func lookForCalls() {
         Task { [weak self] in
-            var seen = 0, handled = false
+            var rule = CallOffer()
             while true {
                 try? await Task.sleep(for: .seconds(4))
                 guard let self else { return }
                 guard model.settings.offerOnCall, model.settings.didSetUp else { continue }
-                let app = await Task.detached(priority: .utility) { CallApps.current(knownOnly: true) }.value
-                seen = app == nil ? 0 : seen + 1
-                if app == nil { handled = false; closeOffer() }
-                if recorder.isActive { handled = true; closeOffer() } // also when you stop before the call is over
-                // Two looks in a row: apps try out the microphone for a moment.
-                if let app, seen >= 2, !handled { handled = true; showOffer(app) }
+                let use = await Task.detached(priority: .utility) { CallApps.look() }.value
+                switch rule.look(use, isTakingNotes: recorder.isActive) {
+                case .offer(let app): showOffer(app.name)
+                case .withdraw: closeOffer()
+                case nil: break
+                }
             }
         }
     }
 
     private func showOffer(_ app: String) {
         closeOffer()
-        let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 390, height: 66), styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView], backing: .buffered, defer: false)
-        p.titleVisibility = .hidden
-        p.titlebarAppearsTransparent = true
-        p.level = .floating
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        p.hidesOnDeactivate = false
-        p.isReleasedWhenClosed = false
-        p.title = "Take notes?"
-        p.contentView = NSHostingView(rootView: OfferView(app: app, shortcut: model.settings.shortcut.display, take: { [weak self] in
+        let p = FloatingPanel("Take notes?", OfferView(app: app, shortcut: model.settings.shortcut.display, take: { [weak self] in
             self?.closeOffer()
             if self?.recorder.state == .idle { self?.recorder.toggle() }
         }, dismiss: { [weak self] in self?.closeOffer() }))
-        p.setContentSize(NSSize(width: 390, height: 66))
-        if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.maxX - p.frame.width - 16, y: s.maxY - p.frame.height - 16)) }
-        p.orderFrontRegardless()
         offer = p
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(25))
@@ -113,6 +125,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private func closeOffer() {
         offer?.orderOut(nil)
         offer = nil
+    }
+
+    /// The live transcript shows it too, but may be hidden.
+    private func showCountdown(_ isStopping: Bool) {
+        if !isStopping || panel?.isVisible == true {
+            countdown?.orderOut(nil)
+            countdown = nil
+        } else if countdown == nil { countdown = FloatingPanel("Stopping soon", CountdownView(recorder: recorder)) }
     }
 
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -151,10 +171,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private func updateIcon(_ s: Recorder.State, _ elapsed: Double) {
         guard let b = status?.button else { return }
         let on = s == .recording || s == .starting
-        let name = on ? "record.circle.fill" : s == .finishing ? "ellipsis.circle" : "waveform"
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: on ? "Taking notes" : "Local Note Taker")
+        let deaf = on && recorder.cannotHearOthers
+        let name = deaf ? "exclamationmark.circle.fill" : on ? "record.circle.fill" : s == .finishing ? "ellipsis.circle" : "waveform"
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: deaf ? "Taking notes, but no sound from the others" : on ? "Taking notes" : "Local Note Taker")
         if on {
-            b.image = image?.withSymbolConfiguration(.init(paletteColors: [.white, .systemRed]))
+            b.image = image?.withSymbolConfiguration(.init(paletteColors: [.white, deaf ? .systemOrange : .systemRed]))
             b.title = " " + Transcript.clock(elapsed)
         } else {
             image?.isTemplate = true
@@ -166,8 +187,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     private func showPanel() {
         if panel == nil {
-            let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 370, height: 340),
-                            styleMask: [.nonactivatingPanel, .titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            let p = LiveWindow(contentRect: NSRect(x: 0, y: 0, width: 370, height: 340),
+                               styleMask: [.nonactivatingPanel, .titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             p.titleVisibility = .hidden
             p.titlebarAppearsTransparent = true
             for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { p.standardWindowButton(b)?.isHidden = true }
@@ -177,7 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             p.isReleasedWhenClosed = false
             p.isMovableByWindowBackground = true
             p.title = "Live transcript"
-            p.contentView = NSHostingView(rootView: LivePanel(model: model, recorder: recorder, settings: model.settings) { [weak self] in self?.panel?.orderOut(nil) })
+            p.contentView = NSHostingView(rootView: LivePanel(model: model, recorder: recorder, settings: model.settings) { [weak self] in self?.hidePanel() })
             if !p.setFrameUsingName("LivePanel"), let s = NSScreen.main?.visibleFrame {
                 p.setFrameOrigin(NSPoint(x: s.maxX - p.frame.width - 16, y: s.maxY - p.frame.height - 16))
             }
@@ -185,6 +206,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             panel = p
         }
         panel?.orderFrontRegardless() // without taking the keyboard away from the call
+        showCountdown(recorder.stoppingIn != nil)
+    }
+    private func hidePanel() {
+        panel?.orderOut(nil)
+        showCountdown(recorder.stoppingIn != nil)
     }
 
     // MARK: Windows
@@ -220,7 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     @objc func showLibrary() {
-        if model.selection == nil { model.selection = model.notes.first?.id }
+        if model.page == nil { model.selection = model.notes.first?.id }
         show("Library", "Local Note Taker", resizable: true, LibraryView(model: model, recorder: recorder, settings: model.settings))
     }
     @objc private func showSettings() { show("Settings", "Settings", SettingsView(model: model, settings: model.settings)) }
@@ -240,6 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let active = recorder.isActive
+        if active, recorder.cannotHearOthers { menu.addItem(.sectionHeader(title: "No sound from the others")) }
         let toggle = item(active ? "Stop and Save" : "Take Notes", #selector(toggleRecording))
         toggle.isEnabled = recorder.state != .finishing
         toggle.badge = NSMenuItemBadge(string: model.settings.shortcut.display)
@@ -269,7 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     @objc private func toggleRecording() { recorder.toggle() }
-    @objc private func showLive() { if panel?.isVisible == true { panel?.orderOut(nil) } else { showPanel() } }
+    @objc private func showLive() { if panel?.isVisible == true { hidePanel() } else { showPanel() } }
     @objc private func openNote(_ i: NSMenuItem) {
         model.selection = i.representedObject as? UUID
         showLibrary()

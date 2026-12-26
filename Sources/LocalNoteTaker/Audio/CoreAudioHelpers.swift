@@ -66,8 +66,9 @@ extension AudioObjectID {
     /// The Mac's own microphone, when the usual one is a Bluetooth headset's. Not with the lid closed: that switches it off.
     static var roomInput: AudioObjectID? {
         guard let usual = defaultInput, [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(usual.transport), !isLidClosed else { return nil }
-        return system.readObjects(kAudioHardwarePropertyDevices).first { $0.hasInput && $0.transport == kAudioDeviceTransportTypeBuiltIn }
+        return system.readObjects(kAudioHardwarePropertyDevices).first { $0.hasInput && $0.isBuiltIn }
     }
+    var isBuiltIn: Bool { transport == kAudioDeviceTransportTypeBuiltIn }
     private var transport: UInt32 { read(kAudioDevicePropertyTransportType, default: UInt32(0)) ?? 0 }
     private static var isLidClosed: Bool {
         let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))

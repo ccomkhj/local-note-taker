@@ -94,7 +94,8 @@ enum DevTools {
         final class Stats: @unchecked Sendable { var n = 0, peak: Float = 0, first = 0.0, last = 0.0, gaps = 0.0 }
         var ok = true
         print("system audio permission:", Permissions.systemAudio, " microphone:", Permissions.microphone)
-        print("call app:", CallApps.current() ?? "none", " playing:", CallApps.isAnythingPlaying())
+        let use = CallApps.look()
+        print("call app:", use.call?.name ?? "none", " playing:", use.isAnythingPlaying)
         for (name, source) in [("mic", AudioCapture.Source.microphone(uid: nil)), ("system", .system)] {
             let s = Stats()
             let c = AudioCapture(source) { x, t in
@@ -123,10 +124,16 @@ enum DevTools {
         m.selection = m.notes.first?.id
         let plain = m.notes.last?.id
         m.recorder.showSample(Samples.live())
+        let tasks = scratchModel()
+        for t in Samples.notes() { tasks.addSample(t) }
+        tasks.page = .tasks
         let views: [(String, NSSize, AnyView)] = [
             ("library", NSSize(width: 980, height: 680), AnyView(LibraryView(model: m, recorder: m.recorder, settings: m.settings))),
             ("note", NSSize(width: 980, height: 680), AnyView(NoteView(model: m, note: m.note(plain)!, delete: {}))),
+            ("tasks", NSSize(width: 980, height: 680), AnyView(LibraryView(model: tasks, recorder: tasks.recorder, settings: tasks.settings))),
+            ("no-tasks", NSSize(width: 640, height: 400), AnyView(TasksView(model: scratchModel()))),
             ("offer", NSSize(width: 390, height: 66), AnyView(OfferView(app: "Zoom", shortcut: m.settings.shortcut.display, take: {}, dismiss: {}))),
+            ("countdown", NSSize(width: 390, height: 66), AnyView(CountdownView(recorder: m.recorder))),
             ("template", NSSize(width: 640, height: 560), AnyView(TemplateEditor(model: m) {})),
             ("live", NSSize(width: 370, height: 340), AnyView(LivePanel(model: m, recorder: m.recorder, settings: m.settings))),
             ("setup", NSSize(width: 600, height: 560), AnyView(SetupView(model: m, settings: m.settings) {})),
@@ -134,6 +141,7 @@ enum DevTools {
         ]
         for dark in [false, true] {
             for (name, size, view) in views {
+                m.recorder.showSample(Samples.live(), notice: name == "live" ? .unheardOthers : nil)
                 let w = NSWindow(contentRect: NSRect(origin: NSPoint(x: 80, y: 80), size: size), styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
                                  backing: .buffered, defer: false)
                 w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -209,6 +217,7 @@ enum Samples {
             Line(speaker: "s1", start: 31, end: 40, text: "Perfect. Then the only open point is the documentation. I can take that, but I need the final list of settings from one of you."),
             Line(speaker: "s2", start: 41, end: 44, text: "I'll send it right after this call."),
         ]
+        a.jottings = [Jotting(at: 27, text: "Hamburg needs the faster import on Thursday"), Jotting(at: 46, text: "Ask Anna who approves the documentation")]
         a.title = "Release on Thursday, once the import is faster"
         a.hasCustomTitle = true
         a.report = """
@@ -233,10 +242,20 @@ enum Samples {
         b.speakers = [Speaker(id: "me", name: "Me"), Speaker(id: "s1", name: "Ben")]
         b.duration = 734
         b.lines = [Line(speaker: "s1", start: 1, end: 5, text: "Let's split the questions between us."), Line(speaker: "me", start: 6, end: 8, text: "I'll take the technical part.")]
+        b.report = """
+        # Interview prep
+
+        ## To do
+        - [ ] **Me**: write the technical questions, short enough for half an hour, and send them to **Ben** by Friday so that he can put both halves in order.
+        - [x] **Ben**: invite the candidate.
+        - [ ] **Nobody yet**: book a room.
+        - [ ] Find out whether the candidate can bring a laptop.
+        """
         var c = Transcript(title: "", startedAt: Date().addingTimeInterval(-6 * day), locale: "de-DE")
         c.speakers = [Speaker(id: "s1", name: "Speaker 1"), Speaker(id: "s2", name: "Speaker 2")]
         c.duration = 2411
         c.lines = [Line(speaker: "s1", start: 1, end: 5, text: "Schön, dass es heute geklappt hat."), Line(speaker: "s2", start: 6, end: 8, text: "Ja, danke für die Einladung.")]
+        c.jottings = [Jotting(at: 7, text: "Honorar klären, bevor der Vertrag rausgeht")]
         c.refreshTitle()
         return [a, b, c]
     }

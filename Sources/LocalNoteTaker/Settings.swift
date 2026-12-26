@@ -53,7 +53,7 @@ final class Settings: ObservableObject {
         showPanel = d.object(forKey: "showPanel") as? Bool ?? true
         playSounds = d.object(forKey: "playSounds") as? Bool ?? true
         reportWhenDone = d.bool(forKey: "reportWhenDone")
-        reportCommand = d.string(forKey: "reportCommand") ?? Report.standardCommand
+        reportCommand = Report.command(saved: d.string(forKey: "reportCommand"))
         agreedToReports = d.bool(forKey: "agreedToReports")
         didSetUp = d.bool(forKey: "didSetUp")
     }

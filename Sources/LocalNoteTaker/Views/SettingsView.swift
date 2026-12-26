@@ -49,14 +49,14 @@ struct SettingsView: View {
                 TextField("Command", text: $settings.reportCommand, prompt: Text(Report.standardCommand), axis: .vertical).lineLimit(1...3)
                     .onSubmit { if settings.reportCommand.trimmingCharacters(in: .whitespaces).isEmpty { settings.reportCommand = Report.standardCommand } }
             } header: { Text("Reports by Claude") } footer: {
-                Text("Claude Code on this Mac gets the template and the transcript, never audio, and writes the report with your own account. The transcript leaves this Mac for that. With the standard command Claude can't use any tools or see your files.")
+                Text("Claude Code on this Mac gets the template, your names and jargon, the transcript and the notes you typed, never audio, and writes the report with your own account. All of that leaves this Mac. With the standard command Claude can't use any tools or see your files.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section {
                 TextField("Your name", text: $settings.myName)
                 TextField("Names and jargon", text: $settings.vocabulary, prompt: Text("Kubernetes, Huijbregts, OKR"), axis: .vertical).lineLimit(1...4)
             } footer: {
-                Text("Unusual words the recognizer should expect, separated by commas.").font(.callout).foregroundStyle(.secondary)
+                Text("Unusual words to expect, separated by commas. They help recognize English, and help reports in any language with the spelling.").font(.callout).foregroundStyle(.secondary)
             }
             Section {
                 if model.voices.people.isEmpty { Text("Nobody yet").foregroundStyle(.secondary) }

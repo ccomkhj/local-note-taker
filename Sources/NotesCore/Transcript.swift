@@ -118,6 +118,13 @@ public struct Transcript: Codable, Identifiable, Equatable, Sendable {
     /// The report another program wrote about this transcript, and the name of its Markdown file.
     public var report: String?
     public var reportFile: String?
+    /// Nil while there are none, so that notes from before there were jottings still load.
+    private var jotted: [Jotting]?
+    /// What the note taker typed, in order of time.
+    public var jottings: [Jotting] {
+        get { jotted ?? [] }
+        set { jotted = newValue.isEmpty ? nil : newValue.sorted { $0.at < $1.at } }
+    }
 
     public init(id: UUID = UUID(), title: String, startedAt: Date, app: String? = nil, locale: String) {
         self.id = id
@@ -131,6 +138,8 @@ public struct Transcript: Codable, Identifiable, Equatable, Sendable {
         self.isFinished = false
     }
 
+    /// Nothing was said and nothing typed.
+    public var isEmpty: Bool { lines.isEmpty && jottings.isEmpty }
     public func speaker(_ id: String) -> Speaker? { speakers.first { $0.id == id } }
     public func name(of id: String) -> String { speaker(id)?.name ?? "Unknown" }
 
@@ -229,10 +238,17 @@ public struct Transcript: Codable, Identifiable, Equatable, Sendable {
 
     /// What "Copy" puts on the clipboard.
     public var plainText: String {
-        lines.map { "\(name(of: $0.speaker)) (\(Transcript.clock($0.start))): \($0.text)" }.joined(separator: "\n\n")
+        entries.map {
+            switch $0 {
+            case .line(let l): "\(name(of: l.speaker)) (\(Transcript.clock(l.start))): \(l.text)"
+            case .jotting(let j): "[\(Jotting.label), \(Transcript.clock(j.at))] \(j.text)"
+            }
+        }.joined(separator: "\n\n")
     }
 
-    public func markdown(timeZone: TimeZone = .current) -> String {
+    /// The Markdown file. What was typed is quoted. A line that happens to begin with ">" is escaped, so nothing that
+    /// was said can look like it. With `onlySpeech` it's just what was said, as it was recognized.
+    public func markdown(timeZone: TimeZone = .current, onlySpeech: Bool = false) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = timeZone
@@ -242,8 +258,16 @@ public struct Transcript: Codable, Identifiable, Equatable, Sendable {
         let people = activeSpeakers.map(\.name)
         if !people.isEmpty { meta.append(people.joined(separator: ", ")) }
         var s = "# \(title)\n\n\(meta.joined(separator: " · "))\n"
-        for l in lines {
-            s += "\n**\(name(of: l.speaker))** \(Transcript.clock(l.start))  \n\(l.text)\n"
+        for e in entries {
+            switch e {
+            case .line(let l):
+                let text = onlySpeech ? l.text : l.text.replacingOccurrences(of: "(?m)^(\\s*)>", with: "$1\\\\>", options: .regularExpression)
+                s += "\n**\(name(of: l.speaker))** \(Transcript.clock(l.start))  \n\(text)\n"
+            case .jotting(let j) where !onlySpeech:
+                let text = j.text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: "\n> ")
+                s += "\n> **\(Jotting.label)** \(Transcript.clock(j.at))  \n> \(text)\n"
+            case .jotting: break
+            }
         }
         return s
     }

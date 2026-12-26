@@ -11,6 +11,8 @@ public struct Leveler: Sendable {
         public static let room = Reach(target: 0.2, most: 80)
         /// For somebody at their own microphone: not enough to pull in the talk at the next desk.
         public static let near = Reach(target: 0.06, most: 4)
+        /// Makes up for what `BareMicrophone` lacks and no more: up to 53 dB, to about what the Mac's microphone normally delivers.
+        static let bare = Reach(target: 0.04, most: 450)
     }
     public var reach: Reach
     private static let frame = 320 // 20 ms
@@ -50,5 +52,22 @@ public struct Leveler: Sendable {
     private static func limit(_ v: Float) -> Float {
         let a = abs(v)
         return a <= 0.5 ? v : (v < 0 ? -1 : 1) * (0.5 + 0.5 * tanh((a - 0.5) / 0.5))
+    }
+}
+
+/// When another app has macOS clean up its voice, as Firefox does in calls, the Mac's own microphone delivers its three bare
+/// microphones to everybody else instead of one finished signal. Those are 26 to 53 dB too quiet, depending on the Mac.
+/// This brings them to the usual level and leaves every other microphone alone. It can begin and end while the device is open.
+public struct BareMicrophone: Sendable {
+    /// Kept while the microphone is back to normal: the next time it will lack about as much.
+    private var leveler = Leveler(.bare)
+    public init() {}
+
+    /// Other devices with three channels, such as audio interfaces, deliver a normal level.
+    public static func isBare(channels: Int, builtIn: Bool) -> Bool { builtIn && channels == 3 }
+
+    /// 16 kHz mono sound that came from a device with so many channels.
+    public mutating func process(_ x: [Float], channels: Int, builtIn: Bool) -> [Float] {
+        BareMicrophone.isBare(channels: channels, builtIn: builtIn) ? leveler.process(x) : x
     }
 }

@@ -79,13 +79,14 @@ public final class NoteStore {
     private struct FileVersion: Equatable { var modified: Date?, size: Int? }
     private var reports: [URL: (version: FileVersion, text: String)] = [:]
 
-    /// The notes that have these words in the title, a name, the transcript or the report.
+    /// The notes that have these words in the title, a name, the transcript, what was typed or the report.
     public func find(_ words: String, in notes: [Transcript]) -> [Transcript] {
         let q = words.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return notes }
         return notes.filter { t in
             t.title.localizedStandardContains(q) || t.speakers.contains { $0.name.localizedStandardContains(q) }
-                || t.lines.contains { $0.text.localizedStandardContains(q) } || report(of: t)?.localizedStandardContains(q) == true
+                || t.lines.contains { $0.text.localizedStandardContains(q) }
+                || t.jottings.contains { $0.text.localizedStandardContains(q) } || report(of: t)?.localizedStandardContains(q) == true
         }
     }
 

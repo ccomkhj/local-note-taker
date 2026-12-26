@@ -72,7 +72,7 @@ if [ "${CI:-}" = true ]; then # needs the permissions from ci-capture-test.sh
   for s in zsh bash; do echo "$s finds $(env -i HOME="$HOME" USER="$USER" PATH=/usr/bin:/bin "/bin/$s" -l -i -c 'command -v claude' </dev/null 2>/dev/null | tail -1)"; done
   cat > "$T/odd place/claude" <<'P'
 #!/bin/bash
-[ "$*" = "-p --tools  --strict-mcp-config" ] || { echo "wrong arguments: $*"; exit 1; }
+[ "$*" = "-p --tools  --strict-mcp-config --no-session-persistence" ] || { echo "wrong arguments: $*"; exit 1; }
 IN=$(cat); sleep 1
 printf '# Release and documentation\n\nWritten by a stand-in from %s lines.\n\n## To do\n- [ ] **Speaker 1**: the documentation\n' "$(grep -c . <<< "$IN")"
 grep -q "two minutes" <<< "$IN" && grep -q "Hamburg" <<< "$IN" && echo && echo "Template and transcript arrived."

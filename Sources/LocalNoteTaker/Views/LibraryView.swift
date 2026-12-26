@@ -9,14 +9,7 @@ struct LibraryView: View {
     @State private var search = ""
     @State private var deleting: UUID?
 
-    private var found: [Transcript] {
-        let q = search.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return model.notes }
-        return model.notes.filter { t in
-            t.title.localizedStandardContains(q) || t.speakers.contains { $0.name.localizedStandardContains(q) }
-                || t.lines.contains { $0.text.localizedStandardContains(q) } || t.report?.localizedStandardContains(q) == true
-        }
-    }
+    private var found: [Transcript] { model.store.find(search, in: model.notes) }
 
     private var days: [(day: Date, notes: [Transcript])] {
         Dictionary(grouping: found) { Calendar.current.startOfDay(for: $0.startedAt) }.sorted { $0.key > $1.key }.map { ($0.key, $0.value) }

@@ -65,8 +65,28 @@ public final class NoteStore {
     }
 
     /// The report as it is now, including changes made to the file with another app.
-    public func report(of t: Transcript) -> String? {
-        reportURL(t).flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? t.report
+    public func report(of t: Transcript) -> String? { reportFile(of: t) ?? t.report }
+
+    /// Reads a file again only when it has changed, so that a search can ask for every report at every keystroke.
+    private func reportFile(of t: Transcript) -> String? {
+        guard let url = reportURL(t), let v = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]) else { return nil }
+        let version = FileVersion(modified: v.contentModificationDate, size: v.fileSize)
+        if let r = reports[url], r.version == version { return r.text }
+        let text = try? String(contentsOf: url, encoding: .utf8)
+        reports[url] = text.map { (version, $0) }
+        return text
+    }
+    private struct FileVersion: Equatable { var modified: Date?, size: Int? }
+    private var reports: [URL: (version: FileVersion, text: String)] = [:]
+
+    /// The notes that have these words in the title, a name, the transcript or the report.
+    public func find(_ words: String, in notes: [Transcript]) -> [Transcript] {
+        let q = words.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return notes }
+        return notes.filter { t in
+            t.title.localizedStandardContains(q) || t.speakers.contains { $0.name.localizedStandardContains(q) }
+                || t.lines.contains { $0.text.localizedStandardContains(q) } || report(of: t)?.localizedStandardContains(q) == true
+        }
     }
 
     /// Removes the app's copy and returns the Markdown files there are, for the caller to move to the Trash.

@@ -83,6 +83,21 @@ import Testing
         #expect(s.delete(t).count == 2)
     }
 
+    @Test func searchFindsWhatTheReportSaysNow() throws {
+        let s = Storage().store(), plain = Editing().sample()
+        var t = Editing().sample()
+        t = try s.export(report: "# Budget\n", for: t)
+        let notes = [t, plain]
+        #expect(s.find("budget", in: notes).map(\.id) == [t.id])
+        try "# Hiring\n".write(to: s.reportURL(t)!, atomically: true, encoding: .utf8) // in another app, and just as long
+        #expect(s.find("hiring", in: notes).map(\.id) == [t.id])
+        #expect(s.find("budget", in: notes).isEmpty)
+        #expect(s.find("hello", in: notes).count == 2 && s.find(" ", in: notes).count == 2)
+        // Not read again while it stays the same: it's still found when it can't be read.
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: s.reportURL(t)!.path)
+        #expect(s.find("hiring", in: notes).map(\.id) == [t.id])
+    }
+
     @Test func ownTemplateStays() throws {
         let s = Storage().store()
         #expect(try s.template(standard: "standard") == "standard")

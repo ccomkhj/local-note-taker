@@ -59,6 +59,10 @@ ollama run gemma4 --hidethinking
 
 To go back to Claude, empty the command and press Return.
 
+### Past meetings
+
+The search field in the notes window looks through titles, names, transcripts and reports.
+
 ## Good to know
 
 - **Headphones give the best result.** With loudspeakers, your microphone hears the others too. The app removes those doubled words, but it can't undo two people talking at once.

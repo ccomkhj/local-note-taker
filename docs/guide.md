@@ -45,6 +45,20 @@ There is no API key and nothing to set up: the app runs `claude -p` with the tem
 > [!IMPORTANT]
 > Up to version 1.1, Claude Code also kept a copy of every transcript it wrote a report about. The standard command now tells it not to. Older copies are still on your Mac, in the folder inside `~/.claude/projects` that's named after your notes folder, normally one ending in `-Meeting-Notes`. Delete them there if you don't want them. If you changed the command yourself, it stays as you wrote it: add `--no-session-persistence` to it.
 
+#### With an AI on your own Mac
+
+Any program that reads text on its standard input and writes its answer to the standard output can take Claude's place, so the transcript stays on your Mac. With [Ollama](https://ollama.com), for example: install it, run `ollama pull gemma4` once in the Terminal, and put this into **Settings > Reports by Claude > Command**:
+
+```
+ollama run gemma4 --hidethinking
+```
+
+- **Raise the context length first**, with the slider in the Ollama app's settings. On most Macs it starts at about 4,000 tokens. That's too short for a long meeting, and Ollama cuts off what doesn't fit without telling you. A longer one needs more memory; `ollama ps` shows what's in use. See [Ollama's page about it](https://docs.ollama.com/context-length).
+- **Don't pick a model with `cloud` in its name.** Those run on Ollama's computers, not on yours.
+- **We haven't tested how good such reports are.** Compare a few with the transcript before you rely on them. An answer has to come within ten minutes.
+
+To go back to Claude, empty the command and press Return.
+
 ## Good to know
 
 - **Headphones give the best result.** With loudspeakers, your microphone hears the others too. The app removes those doubled words, but it can't undo two people talking at once.

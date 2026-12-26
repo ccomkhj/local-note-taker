@@ -1,0 +1,26 @@
+# Pushing a tag like v1.2 builds the download and puts it on the release page. Setting up: docs/design.md, "Releasing".
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions: {}
+concurrency: { group: release, cancel-in-progress: false }
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 120
+    permissions: { contents: write } # for the release page; only the last step gets the token
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - name: Build, sign, notarize and pack
+        env:
+          DEVELOPER_ID_CERTIFICATE: ${{ secrets.DEVELOPER_ID_CERTIFICATE }}
+          DEVELOPER_ID_PASSWORD: ${{ secrets.DEVELOPER_ID_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: scripts/release.sh
+      - name: Publish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: scripts/release.sh publish

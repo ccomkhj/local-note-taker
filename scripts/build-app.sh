@@ -13,12 +13,12 @@ cp Resources/Info.plist "$APP/Contents/"
 cp Resources/AppIcon.icns Resources/VoiceModel.bin "Resources/Report template.md" "$APP/Contents/Resources/"
 
 # With a developer certificate macOS remembers the app's permissions across updates. Without one ("-") it asks again
-# after each rebuild.
+# after each rebuild. SIGN_OPTIONS is for scripts/release.sh.
 ID="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | grep -E 'Developer ID Application|Apple Development' | head -1 | awk '{print $2}' || true)}"
-codesign --force --sign "${ID:--}" "$APP/Contents/Frameworks/CTranscribe.framework"
+codesign --force ${SIGN_OPTIONS:-} --options runtime --sign "${ID:--}" "$APP/Contents/Frameworks/CTranscribe.framework"
 RIGHTS=build/App.entitlements
 cp Resources/App.entitlements "$RIGHTS"
 # Without a certificate, macOS can't tell that app and speech engine come from the same place and won't load the engine.
 [ -n "${ID#-}" ] || /usr/libexec/PlistBuddy -c "Add :com.apple.security.cs.disable-library-validation bool true" "$RIGHTS"
-codesign --force --options runtime --entitlements "$RIGHTS" --sign "${ID:--}" "$APP"
+codesign --force ${SIGN_OPTIONS:-} --options runtime --entitlements "$RIGHTS" --sign "${ID:--}" "$APP"
 echo "Built $APP"

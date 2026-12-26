@@ -93,3 +93,34 @@ swift test              # the logic; also runs on Linux
 scripts/build-app.sh    # builds build/Local Note Taker.app
 "build/Local Note Taker.app/Contents/MacOS/LocalNoteTaker" --transcribe me.wav others.wav en-US
 ```
+
+## Releasing
+
+Pushing a version tag runs `scripts/release.sh` on GitHub (`.github/workflows/release.yml`). It builds the app, signs it, has Apple check it (*notarize*, so macOS opens it without a warning) and puts a disk image with its checksum on the release page. If a secret is missing it stops before building, and an unsigned build is never published.
+
+**Once**, to set it up:
+
+1. Join the [Apple Developer Program](https://developer.apple.com/programs/enroll/) (paid, yearly). Wait until Apple confirms it.
+2. Make the certificate: in Xcode, **Settings > Accounts**, add your Apple account, then **Manage Certificates > + > Developer ID Application**.
+3. Export it: in Keychain Access under **My Certificates**, right-click *Developer ID Application: …* and choose **Export**. Save it as `certificate.p12` with a password of your choice.
+4. Make a key for the checks: in [App Store Connect](https://appstoreconnect.apple.com/access/integrations/api) under **Users and Access > Integrations > Team Keys**, add one with the role *Developer*. Download the `.p8` file (that works only once), and note the key ID and the issuer ID above the list.
+5. Give all five to GitHub, in the folder of this repository. The last three ask for the value:
+
+   ```bash
+   base64 -i certificate.p12 | gh secret set DEVELOPER_ID_CERTIFICATE
+   base64 -i AuthKey_XXXXXXXXXX.p8 | gh secret set NOTARY_KEY
+   gh secret set DEVELOPER_ID_PASSWORD
+   gh secret set NOTARY_KEY_ID
+   gh secret set NOTARY_ISSUER
+   ```
+
+6. Keep both files somewhere safe, such as a password manager, and delete them from the disk.
+7. For Homebrew, make a public repository `homebrew-tap` with a folder `Casks`.
+
+**For each version:**
+
+1. Raise `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist` and commit.
+2. `git tag v1.2 && git push origin v1.2`, with the same number.
+3. Copy the cask that the *Build, sign, notarize and pack* step printed to `Casks/local-note-taker.rb` in the tap. Then `brew install --cask ccomkhj/tap/local-note-taker` works.
+
+By hand it's the same script: put the five values in the environment, run `scripts/release.sh`, then `scripts/release.sh publish`. `scripts/release.sh try` needs no Apple account and shows what the disk image will look like.

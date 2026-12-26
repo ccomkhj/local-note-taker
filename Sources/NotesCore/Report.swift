@@ -4,8 +4,17 @@ import Foundation
 /// report. The program gets both on its standard input and answers on its standard output; that's the whole interface.
 public enum Report {
     /// No tools and no connectors: a transcript is full of other people's words, and nothing in it should be able to
-    /// make Claude do anything but write.
-    public static let standardCommand = #"claude -p --tools "" --strict-mcp-config"#
+    /// make Claude do anything but write. No session either: Claude Code would keep a copy of the transcript.
+    public static let standardCommand = #"claude -p --tools "" --strict-mcp-config --no-session-persistence"#
+    /// What the standard was before.
+    private static let formerCommands = [#"claude -p --tools "" --strict-mcp-config"#]
+
+    /// The command to use, given the one in the settings. A former standard was never the user's own choice, so it moves
+    /// on; anything else stays as it is.
+    public static func command(saved: String?) -> String {
+        guard let saved, !formerCommands.contains(saved) else { return standardCommand }
+        return saved
+    }
 
     public static func prompt(template: String, transcript: Transcript) -> String {
         """

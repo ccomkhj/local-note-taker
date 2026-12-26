@@ -11,6 +11,13 @@ import Testing
         #expect(p.contains("<transcript>\n# ") && p.hasSuffix("</transcript>\n"))
     }
 
+    @Test func onlyAFormerStandardCommandIsReplaced() {
+        #expect(Report.standardCommand.contains("--no-session-persistence"))
+        #expect(Report.command(saved: nil) == Report.standardCommand)
+        #expect(Report.command(saved: #"claude -p --tools "" --strict-mcp-config"#) == Report.standardCommand)
+        for own in [#"claude -p --tools "" --strict-mcp-config --model opus"#, "claude -p", "my-program"] { #expect(Report.command(saved: own) == own) }
+    }
+
     @Test func tidiesTheAnswer() {
         #expect(Report.clean("\n```markdown\n# A\n\ntext\n```\n") == "# A\n\ntext\n")
         #expect(Report.clean("# A\n```\ncode\n```") == "# A\n```\ncode\n```\n")

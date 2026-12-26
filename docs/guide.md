@@ -42,6 +42,9 @@ There is no API key and nothing to set up: the app runs `claude -p` with the tem
 
 **The transcript leaves your Mac for this**, to Anthropic and under your account. Without reports, nothing does.
 
+> [!IMPORTANT]
+> Up to version 1.1, Claude Code also kept a copy of every transcript it wrote a report about. The standard command now tells it not to. Older copies are still on your Mac, in the folder inside `~/.claude/projects` that's named after your notes folder, normally one ending in `-Meeting-Notes`. Delete them there if you don't want them. If you changed the command yourself, it stays as you wrote it: add `--no-session-persistence` to it.
+
 ## Good to know
 
 - **Headphones give the best result.** With loudspeakers, your microphone hears the others too. The app removes those doubled words, but it can't undo two people talking at once.

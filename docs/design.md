@@ -74,6 +74,7 @@ This works on text, not sound. Apple's own echo cancellation was left out on pur
 
 - An app started from the Dock doesn't have the `PATH` of your Terminal, so `Shell.environment` asks your shell for its variables first.
 - A transcript is other people's words, and some of them may sound like instructions. The standard command therefore gives Claude no tools and no connectors.
+- Claude Code normally keeps every conversation on disk. The standard command turns that off, so the transcript isn't stored a second time.
 - The report is a file you may go on editing. The app shows the file as it is, moves it when the note gets a new name, and fills in names given later. It writes it anew only when you ask.
 
 ## What is stored
@@ -83,6 +84,8 @@ This works on text, not sound. Apple's own echo cancellation was left out on pur
 | `~/Meeting Notes/*.md` | the notes and reports, for you |
 | `~/Library/Application Support/Local Note Taker/Transcripts` | the same notes with speakers and times, for the app |
 | `~/Library/Application Support/Local Note Taker/voices.json` | fingerprints of the voices you named, and your own |
+
+Reports written with version 1.1 or older also left a copy of the transcript with Claude Code; [the guide](guide.md#reports-by-claude) says where.
 
 Audio is held in memory for a minute and a half, longer only while a language is still being downloaded, and never written to disk. The app itself goes online only to download the speech models from Hugging Face. Claude Code, if you ask for reports, sends the transcript to Anthropic.
 

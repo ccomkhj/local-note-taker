@@ -11,6 +11,8 @@ Mac's sound ─► 16 kHz ──► speech recognition ──────► wor
 
 Your microphone and the Mac's sound output are captured and transcribed separately. That alone settles the most important question, you or somebody else, without guessing. It also makes the app independent of the call software: a Core Audio *process tap* hears whatever the Mac plays, whether it comes from Zoom, a Slack huddle or a browser tab. No virtual audio driver, no bot in the meeting, no screen recording permission.
 
+Some apps, Firefox for one, have macOS clean up your voice in a call. As long as they do, the Mac's own microphone gives every other app its bare signal, which is far too quiet. The app notices and brings it back to the usual level (`BareMicrophone`). No other microphone is touched.
+
 The tap also hears music, videos and notification sounds. Speech in those ends up in the note.
 
 ## Speech recognition

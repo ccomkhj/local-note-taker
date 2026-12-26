@@ -39,6 +39,8 @@ final class AudioCapture: @unchecked Sendable {
 
     // Confined to `io`.
     private var resampler: Resampler?
+    private var bare = BareMicrophone()
+    private var channels = 0
 
     private let lastBuffer = OSAllocatedUnfairLock(initialState: 0.0)
 
@@ -112,9 +114,9 @@ final class AudioCapture: @unchecked Sendable {
         case .system:
             device = try openTap()
         }
-        let id = device, isTap = source == .system
+        let id = device, isTap = source == .system, builtIn = !isTap && id.isBuiltIn
         let err = AudioDeviceCreateIOProcIDWithBlock(&proc, id, io) { [weak self] _, input, time, _, _ in
-            self?.receive(input, time, device: id, isTap: isTap)
+            self?.receive(input, time, device: id, isTap: isTap, builtIn: builtIn)
         }
         guard err == noErr, let proc else { close(); throw AudioError("Could not open the audio device (\(err)).") }
         let s = AudioDeviceStart(id, proc)
@@ -205,7 +207,7 @@ final class AudioCapture: @unchecked Sendable {
 
     // MARK: Receiving (io queue)
 
-    private func receive(_ list: UnsafePointer<AudioBufferList>, _ time: UnsafePointer<AudioTimeStamp>, device: AudioObjectID, isTap: Bool) {
+    private func receive(_ list: UnsafePointer<AudioBufferList>, _ time: UnsafePointer<AudioTimeStamp>, device: AudioObjectID, isTap: Bool, builtIn: Bool) {
         let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list))
         // If the output device also has microphones their buffers come first; the tap is always last.
         guard let b = isTap ? buffers.last : buffers.first, let data = b.mData, b.mNumberChannels > 0 else { return }
@@ -222,7 +224,13 @@ final class AudioCapture: @unchecked Sendable {
         if resampler?.rate != nominal { resampler = Resampler(from: nominal) }
         let t = time.pointee.mFlags.contains(.hostTimeValid) ? HostClock.seconds(time.pointee.mHostTime) : now - Double(n) / nominal
         guard let out = resampler?.convert(mono), !out.isEmpty else { return }
-        handler(out, t)
+        // Asked anew for every buffer: another app can change this while the device is open.
+        let all = buffers.reduce(0) { $0 + Int($1.mNumberChannels) }
+        if all != channels {
+            channels = all
+            log.notice("\(isTap ? "system" : "mic", privacy: .public): \(all) channels, bare: \(BareMicrophone.isBare(channels: all, builtIn: builtIn), privacy: .public)")
+        }
+        handler(bare.process(out, channels: all, builtIn: builtIn), t)
     }
 }
 

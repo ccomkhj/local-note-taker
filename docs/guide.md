@@ -22,7 +22,7 @@ The app lives in the menu bar and shows a small live transcript that never takes
 | Speak several languages | Tick them in Settings. The app finds out which one a call is in; the button in the live transcript changes it by hand. |
 | Leave yourself out for a moment | Click **You** in the live transcript. Muting yourself in the call app doesn't mute the notes. |
 
-If you forget to start, a small window offers it when a call begins. If you forget to stop, it stops by itself shortly after the call is over and the others have gone quiet. A countdown tells you before, also while the live transcript is hidden; **Keep going** calls it off. Muting yourself doesn't end the notes. A few apps never quite let go of the sound after a call; with those it takes 20 minutes.
+If you forget to start, a small window offers it soon after a call has begun and there's sound from the others. If you forget to stop, it stops by itself shortly after the call is over and the others have gone quiet. A countdown tells you before, also while the live transcript is hidden; **Keep going** calls it off. Muting yourself doesn't end the notes. A few apps never quite let go of the sound after a call; with those it takes 20 minutes.
 
 ### In the office
 

@@ -116,3 +116,29 @@ public struct SilenceWatch: Sendable {
         return v
     }
 }
+
+/// Decides when to offer taking notes, once per call. Holding the microphone isn't enough, or every voice message would
+/// count: the same app has to play sound as well, and to do both on two looks in a row, because apps try things out for a moment.
+public struct CallOffer: Sendable {
+    public enum Step: Equatable, Sendable { case offer(SoundUse.App), withdraw }
+    private var onCall: Set<SoundUse.App> = []
+    /// Offered, or notes were taken. Forgotten once the app lets go of the microphone.
+    private var handled: Set<SoundUse.App> = []
+    private var offered: SoundUse.App?
+    public init() {}
+
+    public mutating func look(_ use: SoundUse, isTakingNotes: Bool) -> Step? {
+        let holding = Set(use.recording.filter(\.isCallApp)), before = onCall
+        onCall = holding.intersection(use.playing)
+        handled.formIntersection(holding)
+        if isTakingNotes { handled.formUnion(holding) } // also when you stop before the call is over
+        if let offered, isTakingNotes || !holding.contains(offered) {
+            self.offered = nil
+            return .withdraw
+        }
+        guard let app = onCall.intersection(before).subtracting(handled).min(by: { $0.name < $1.name }) else { return nil }
+        handled.insert(app)
+        offered = app
+        return .offer(app)
+    }
+}

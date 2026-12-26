@@ -95,17 +95,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// Offers to take notes once per call, for those who forget.
     private func lookForCalls() {
         Task { [weak self] in
-            var seen = 0, handled = false
+            var rule = CallOffer()
             while true {
                 try? await Task.sleep(for: .seconds(4))
                 guard let self else { return }
                 guard model.settings.offerOnCall, model.settings.didSetUp else { continue }
-                let app = await Task.detached(priority: .utility) { CallApps.look().recording.first(where: \.isCallApp)?.name }.value
-                seen = app == nil ? 0 : seen + 1
-                if app == nil { handled = false; closeOffer() }
-                if recorder.isActive { handled = true; closeOffer() } // also when you stop before the call is over
-                // Two looks in a row: apps try out the microphone for a moment.
-                if let app, seen >= 2, !handled { handled = true; showOffer(app) }
+                let use = await Task.detached(priority: .utility) { CallApps.look() }.value
+                switch rule.look(use, isTakingNotes: recorder.isActive) {
+                case .offer(let app): showOffer(app.name)
+                case .withdraw: closeOffer()
+                case nil: break
+                }
             }
         }
     }

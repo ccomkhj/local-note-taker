@@ -115,3 +115,43 @@ private func use(recording: [SoundUse.App] = [], playing: [SoundUse.App] = []) -
         #expect(run(until: 30, allowed: false) { _ in use(playing: [dictation]) }.said.first == 18)
     }
 }
+
+@Suite struct Offering {
+    private let onCall = use(recording: [zoom], playing: [zoom]), over = use()
+    private func steps(_ looks: SoundUse..., takingNotes: Set<Int> = []) -> [CallOffer.Step?] {
+        var o = CallOffer()
+        return looks.enumerated().map { o.look($1, isTakingNotes: takingNotes.contains($0)) }
+    }
+    @Test func offersOncePerCall() {
+        #expect(steps(onCall, onCall, onCall, over, onCall, onCall) == [nil, .offer(zoom), nil, .withdraw, nil, .offer(zoom)])
+    }
+    @Test func aVoiceMessageIsNoCall() {
+        let message = use(recording: [zoom])
+        #expect(steps(message, message, message) == [nil, nil, nil])
+        // Nor with music from another app.
+        let music = use(recording: [zoom], playing: [.init("Chrome")])
+        #expect(steps(music, music, music) == [nil, nil, nil])
+        // Nor right after listening to one.
+        #expect(steps(use(playing: [zoom]), onCall, message, message) == [nil, nil, nil, nil])
+    }
+    @Test func recordingAndPlayingInDifferentProcessesIsOneApp() {
+        var u = SoundUse()
+        u.add(.init("Chrome"), records: true, plays: false)
+        u.add(.init("Chrome"), records: false, plays: true)
+        #expect(steps(u, u) == [nil, .offer(.init("Chrome"))])
+    }
+    @Test func dictationIsNoCall() {
+        let d = use(recording: [dictation], playing: [dictation])
+        #expect(steps(d, d, d) == [nil, nil, nil])
+    }
+    @Test func waitsForTheOthersToJoin() {
+        #expect(steps(use(recording: [zoom]), use(recording: [zoom]), onCall, onCall) == [nil, nil, nil, .offer(zoom)])
+    }
+    @Test func notWhileOrAfterTakingNotes() {
+        #expect(steps(onCall, onCall, onCall, onCall, takingNotes: [0, 1]) == [nil, nil, nil, nil])
+        #expect(steps(onCall, onCall, onCall, onCall, takingNotes: [2]) == [nil, .offer(zoom), .withdraw, nil])
+    }
+    @Test func silenceDuringACallDoesNotWithdrawIt() {
+        #expect(steps(onCall, onCall, use(recording: [zoom]), onCall, onCall) == [nil, .offer(zoom), nil, nil, nil])
+    }
+}

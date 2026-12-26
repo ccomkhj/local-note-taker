@@ -65,6 +65,10 @@ This works on text, not sound. Apple's own echo cancellation was left out on pur
 - When a device disappears or the default changes (AirPods!), capture reopens on the new one, and the hole is filled with silence so both tracks stay aligned.
 - The note is saved every ten seconds while recording. After a crash it's there at the next launch.
 
+## Knowing when it's on
+
+You forgot to start, and an app known for calls holds the microphone and plays sound at the same time: then the app offers to take notes (`CallOffer`). A voice message only does one of the two. Browsers do both in different processes, so it's the app that counts.
+
 ## Knowing when it's over
 
 - After a call: the call app lets go of the microphone and stops playing, and there are 40 seconds without words from the others. If people were talking in the room anyway, their words count as well. Letting go alone isn't enough, because some apps do that whenever you mute yourself.

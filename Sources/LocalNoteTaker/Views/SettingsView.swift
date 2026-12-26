@@ -49,7 +49,7 @@ struct SettingsView: View {
                 TextField("Command", text: $settings.reportCommand, prompt: Text(Report.standardCommand), axis: .vertical).lineLimit(1...3)
                     .onSubmit { if settings.reportCommand.trimmingCharacters(in: .whitespaces).isEmpty { settings.reportCommand = Report.standardCommand } }
             } header: { Text("Reports by Claude") } footer: {
-                Text("Claude Code on this Mac gets the template and the transcript, never audio, and writes the report with your own account. The transcript leaves this Mac for that. With the standard command Claude can't use any tools or see your files.")
+                Text("Claude Code on this Mac gets the template, your names and jargon, and the transcript, never audio, and writes the report with your own account. All of that leaves this Mac. With the standard command Claude can't use any tools or see your files.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section {

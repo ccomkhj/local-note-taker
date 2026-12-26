@@ -38,9 +38,9 @@ With [Claude Code](https://claude.com/claude-code) on your Mac (run `claude` onc
 
 What the report looks like is up to the template, a page of plain instructions: **Settings > Reports by Claude > Template**.
 
-There is no API key and nothing to set up: the app runs `claude -p` with the template and the transcript on its standard input. You can change that command, for example to let Claude use a tool, or to call another program. The standard one gives Claude no tools, so nothing said in a meeting can make it do anything but write.
+There is no API key and nothing to set up: the app runs `claude -p` with the template, the **Names and jargon** from Settings and the transcript on its standard input. The names and jargon help it spell what was misheard. You can change that command, for example to let Claude use a tool, or to call another program. The standard one gives Claude no tools, so nothing said in a meeting can make it do anything but write.
 
-**The transcript leaves your Mac for this**, to Anthropic and under your account. Without reports, nothing does.
+**The transcript and your names and jargon leave your Mac for this**, to Anthropic and under your account. Without reports, nothing does.
 
 > [!IMPORTANT]
 > Up to version 1.1, Claude Code also kept a copy of every transcript it wrote a report about. The standard command now tells it not to. Older copies are still on your Mac, in the folder inside `~/.claude/projects` that's named after your notes folder, normally one ending in `-Meeting-Notes`. Delete them there if you don't want them. If you changed the command yourself, it stays as you wrote it: add `--no-session-persistence` to it.

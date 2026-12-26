@@ -210,7 +210,7 @@ final class AppModel: ObservableObject {
     /// Gives template and transcript to `claude -p` (or whatever the settings say) and keeps the answer with the note.
     func writeReport(_ id: UUID) {
         guard writing[id] == nil, let t = note(id), !t.lines.isEmpty else { return }
-        let prompt = Report.prompt(template: template, transcript: t), command = settings.reportCommand, names = t.speakers
+        let prompt = Report.prompt(template: template, words: settings.words, transcript: t), command = settings.reportCommand, names = t.speakers
         writing[id] = Task {
             defer { writing[id] = nil }
             do {

@@ -164,7 +164,7 @@ struct NoteView: View {
         .confirmationDialog(report == nil ? "Let Claude write the report?" : "Write the report again?", isPresented: $asking) {
             Button("Write Report") { model.settings.agreedToReports = true; write() }
         } message: {
-            Text(report == nil ? "The transcript goes to Claude, through Claude Code on this Mac and with your own account. Audio never does. You can change the instructions in Settings."
+            Text(report == nil ? "The transcript and your names and jargon go to Claude, through Claude Code on this Mac and with your own account. Audio never does. You can change the instructions in Settings."
                  : "The new one replaces the current report, including changes you made to it.")
         }
     }

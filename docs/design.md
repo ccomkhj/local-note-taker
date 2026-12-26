@@ -70,11 +70,12 @@ This works on text, not sound. Apple's own echo cancellation was left out on pur
 
 ## Reports
 
-`Report.swift` puts the template and the transcript together and hands them to a command, normally `claude -p`, on its standard input. Whatever comes back on the standard output is the report. That's the whole interface: no API, no key, and any other program that works like this will do.
+`Report.swift` puts the template, the names and jargon from the settings and the transcript together and hands them to a command, normally `claude -p`, on its standard input. Whatever comes back on the standard output is the report. That's the whole interface: no API, no key, and any other program that works like this will do.
 
 - An app started from the Dock doesn't have the `PATH` of your Terminal, so `Shell.environment` asks your shell for its variables first.
 - A transcript is other people's words, and some of them may sound like instructions. The standard command therefore gives Claude no tools and no connectors.
 - Claude Code normally keeps every conversation on disk. The standard command turns that off, so the transcript isn't stored a second time.
+- Names of voices you saved are not sent along: they belong to people who may not have been in this conversation.
 - The report is a file you may go on editing. The app shows the file as it is, moves it when the note gets a new name, and fills in names given later. It writes it anew only when you ask.
 
 ## What is stored
@@ -87,7 +88,7 @@ This works on text, not sound. Apple's own echo cancellation was left out on pur
 
 Reports written with version 1.1 or older also left a copy of the transcript with Claude Code; [the guide](guide.md#reports-by-claude) says where.
 
-Audio is held in memory for a minute and a half, longer only while a language is still being downloaded, and never written to disk. The app itself goes online only to download the speech models from Hugging Face. Claude Code, if you ask for reports, sends the transcript to Anthropic.
+Audio is held in memory for a minute and a half, longer only while a language is still being downloaded, and never written to disk. The app itself goes online only to download the speech models from Hugging Face. Claude Code, if you ask for reports, sends the transcript and your names and jargon to Anthropic.
 
 ## Building and testing
 

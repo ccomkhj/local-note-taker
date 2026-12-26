@@ -11,6 +11,14 @@ import Testing
         #expect(p.contains("<transcript>\n# ") && p.hasSuffix("</transcript>\n"))
     }
 
+    @Test func promptSpellsTheUsersWords() {
+        let p = Report.prompt(template: "Write.", words: ["Huijo Kim", "OKR"], transcript: Editing().sample())
+        let parts = p.components(separatedBy: "\n\n")
+        #expect(parts[0] == "Write." && parts[1].hasSuffix(": Huijo Kim, OKR") && parts[2].hasPrefix("Everything between"))
+        #expect(!p[p.range(of: "<transcript>")!.lowerBound...].contains("OKR"))
+        #expect(!Report.prompt(template: "Write.", transcript: Editing().sample()).contains("spelling"))
+    }
+
     @Test func onlyAFormerStandardCommandIsReplaced() {
         #expect(Report.standardCommand.contains("--no-session-persistence"))
         #expect(Report.command(saved: nil) == Report.standardCommand)

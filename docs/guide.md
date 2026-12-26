@@ -40,7 +40,7 @@ What the report looks like is up to the template, a page of plain instructions: 
 
 There is no API key and nothing to set up: the app runs `claude -p` with the template, the **Names and jargon** from Settings and the transcript on its standard input. The names and jargon help it spell what was misheard. You can change that command, for example to let Claude use a tool, or to call another program. The standard one gives Claude no tools, so nothing said in a meeting can make it do anything but write.
 
-**The transcript and your names and jargon leave your Mac for this**, to Anthropic and under your account. Without reports, nothing does.
+**The transcript and your names and jargon leave your Mac for this**, to Anthropic and under your account. Without reports, and without [asking Claude about past meetings](#past-meetings), nothing does.
 
 > [!IMPORTANT]
 > Up to version 1.1, Claude Code also kept a copy of every transcript it wrote a report about. The standard command now tells it not to. Older copies are still on your Mac, in the folder inside `~/.claude/projects` that's named after your notes folder, normally one ending in `-Meeting-Notes`. Delete them there if you don't want them. If you changed the command yourself, it stays as you wrote it: add `--no-session-persistence` to it.
@@ -64,6 +64,23 @@ To go back to Claude, empty the command and press Return.
 The search field in the notes window looks through titles, names, transcripts and reports.
 
 **Open tasks**, above the notes, collects what's still to do from all reports, the latest meeting first. Click a task to open its meeting. Tick it off and the app ticks it off in the report's Markdown file. If you wrote your own template, have it write tasks as `- [ ] **Who**: what`.
+
+**Ask Claude about them.** The skill in `skills/meeting-notes` shows Claude Code how to find, search and read your notes. Install it once, from the folder of this project:
+
+```bash
+mkdir -p ~/.claude/skills
+ln -s "$PWD/skills/meeting-notes" ~/.claude/skills/
+```
+
+If you'd rather have a copy than a link, use `cp -R` instead of `ln -s`. Then run `claude` and ask:
+
+```
+/meeting-notes What did we decide about the budget, and what is still open?
+```
+
+The answer names the meetings it comes from. The skill is made for reading only: while it answers, Claude's own tools for editing files and going online and your connectors are switched off, and in its normal mode Claude Code asks you before it runs a command that changes something. If you chose another folder for your notes, it also asks before it reads there.
+
+**What Claude reads for an answer leaves your Mac**, to Anthropic and under your account. That can be reports and whole transcripts. Claude Code also keeps the conversation, with what it read, in `~/.claude/projects`.
 
 ## Good to know
 

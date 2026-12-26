@@ -88,7 +88,7 @@ This works on text, not sound. Apple's own echo cancellation was left out on pur
 
 Reports written with version 1.1 or older also left a copy of the transcript with Claude Code; [the guide](guide.md#reports-by-claude) says where.
 
-Audio is held in memory for a minute and a half, longer only while a language is still being downloaded, and never written to disk. The app itself goes online only to download the speech models from Hugging Face. Claude Code, if you ask for reports, sends the transcript and your names and jargon to Anthropic.
+Audio is held in memory for a minute and a half, longer only while a language is still being downloaded, and never written to disk. The app itself goes online only to download the speech models from Hugging Face. Claude Code sends the transcript and your names and jargon to Anthropic if you ask for a report, and the notes it reads if you use the skill in `skills/meeting-notes`.
 
 ## Building and testing
 

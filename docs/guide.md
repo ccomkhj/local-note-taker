@@ -52,7 +52,7 @@ There is no API key and nothing to set up: the app runs `claude -p` with the tem
 
 ## Models
 
-Downloaded from [Hugging Face](https://huggingface.co/handy-computer) and run by [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT). They come with licences of their own:
+Downloaded from [Hugging Face](https://huggingface.co/handy-computer) and run by [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT). If the connection breaks, the download goes on where it stopped. They come with licences of their own:
 
 | | For | Licence |
 |---|---|---|

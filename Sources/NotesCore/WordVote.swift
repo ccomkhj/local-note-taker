@@ -5,16 +5,16 @@ import Foundation
 /// voted out: the others miss quiet words more often than the first one makes one up.
 public enum WordVote {
     /// `others` are the plain texts the other recognizers made of the same sound. `terms` are words the user expects to
-    /// hear, names for example: one recognizer is enough for those.
+    /// hear, names for example: one recognizer is enough for those, if it heard all words of the term.
     public static func decide(_ lead: [Word], _ others: [String], terms: [String] = []) -> [Word] {
         let voters = others.map { $0.split(whereSeparator: \.isWhitespace).map(String.init).filter { !key($0).isEmpty } }
             // In lively talk some recognizers skip what's hard to hear. Whoever left out that much has no say.
             .filter { !$0.isEmpty && Double($0.count) >= 0.9 * Double(lead.count) }
-        let expected = Dictionary(terms.map { (key($0), $0) }, uniquingKeysWith: { a, _ in a })
         // One against one is no majority.
-        guard !lead.isEmpty, voters.count >= 2 || (voters.count == 1 && !expected.isEmpty) else { return lead }
+        guard !lead.isEmpty, voters.count >= 2 || (voters.count == 1 && !terms.isEmpty) else { return lead }
         let keys = lead.map { key($0.text) }
-        let opinions = voters.map { align(keys, $0) }
+        var opinions = voters.map { align(keys, $0) }
+        let expected = find(terms, keys, &opinions)
         let majority = (voters.count + 1) / 2 + 1
 
         var out: [Word] = []
@@ -33,17 +33,58 @@ public enum WordVote {
                 out[out.count - 1].text += marks
             }
             guard i < lead.count else { break }
+            if let e = expected[i] {
+                out += Word.split(dress(e, like: lead[i].text), lead[i].start, lead[i].end)
+                continue
+            }
             // Figures are a way of writing, not of hearing: "20" stays, whoever says "twenty".
             guard !keys[i].isEmpty, !keys[i].contains(where: \.isNumber) else { out.append(lead[i]); continue }
             let said = opinions.map { $0.at[i] }
-            if let term = expected[keys[i]] ?? said.lazy.compactMap({ $0.flatMap { expected[key($0)] } }).first {
-                out.append(Word(dress(term, like: lead[i].text), lead[i].start, lead[i].end))
-                continue
-            }
             if let w = agreed(said.map { $0.map { [$0] } ?? [] }, majority)?.first, key(w) != keys[i] {
                 out.append(Word(dress(w, like: lead[i].text), lead[i].start, lead[i].end))
             } else { out.append(lead[i]) }
         }
+        return out
+    }
+
+    /// What to write instead of which word of the lead, because somebody heard an expected term there. Words of the term
+    /// the lead has nothing for join the one next to them and share its time; they're taken out of `opinions`.
+    private static func find(_ terms: [String], _ keys: [String], _ opinions: inout [(at: [String?], before: [[String]])]) -> [Int: String] {
+        // Longer terms first, so that "Kim" doesn't get in the way of "Huijo Kim". Some write "Data Dog" as one word.
+        var wanted: [(keys: [String], words: [String])] = []
+        for t in terms {
+            let words = t.split(whereSeparator: \.isWhitespace).map(String.init).filter { !key($0).isEmpty }
+            if !words.isEmpty { wanted.append((words.map(key), words)) }
+            if words.count > 1 { wanted.append(([key(t)], [t])) }
+        }
+        wanted.sort { $0.keys.count > $1.keys.count }
+        // Everybody's words in a row, the lead's first: each stands for the word `at` of the lead, or is the `extra`th before it.
+        typealias Heard = (key: String, at: Int, extra: Int?)
+        var rows: [[Heard]] = [keys.enumerated().filter { !$1.isEmpty }.map { ($1, $0, nil) }]
+        for o in opinions {
+            var row: [Heard] = []
+            for (i, extras) in o.before.enumerated() {
+                for (n, w) in extras.enumerated() { row.append((key(w), i, n)) }
+                if i < keys.count, let w = o.at[i] { row.append((key(w), i, nil)) }
+            }
+            rows.append(row)
+        }
+        var out: [Int: String] = [:]
+        for t in wanted {
+            for r in rows.indices {
+                for from in 0..<max(0, rows[r].count - t.keys.count + 1) {
+                    let heard = rows[r][from..<(from + t.keys.count)], own = heard.filter { $0.extra == nil }
+                    guard heard.map(\.key) == t.keys, var at = own.first?.at,
+                          own.allSatisfy({ out[$0.at] == nil && (keys[$0.at] == $0.key || !keys[$0.at].contains(where: \.isNumber)) }) else { continue }
+                    for (j, w) in zip(heard.indices, t.words) {
+                        if let n = rows[r][j].extra { opinions[r - 1].before[rows[r][j].at][n] = "" } else { at = rows[r][j].at }
+                        out[at] = out[at].map { $0 + " " + w } ?? w
+                        rows[r][j].key = ""
+                    }
+                }
+            }
+        }
+        for o in opinions.indices { for i in opinions[o].before.indices { opinions[o].before[i].removeAll(where: \.isEmpty) } }
         return out
     }
 

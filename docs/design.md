@@ -17,7 +17,7 @@ The tap also hears music, videos and notification sounds. Speech in those ends u
 
 Open models, run on the Mac's graphics chip by [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp). `ModelStore.swift` lists them, downloads each once at a fixed version and checks it. Only `Engine.swift` knows the library, so it can be exchanged.
 
-The sound is cut in pauses into pieces of up to half a minute (`Chunker.swift`). In English three recognizers write down each piece and decide together (`WordVote.swift`): two that agree can correct the first, but not remove its words, because in lively talk the others skip more than the first one makes up. Other languages have the first recognizer only. Words you expect, such as names, count as soon as one recognizer hears them.
+The sound is cut in pauses into pieces of up to half a minute (`Chunker.swift`). In English three recognizers write down each piece and decide together (`WordVote.swift`): two that agree can correct the first, but not remove its words, because in lively talk the others skip more than the first one makes up. Other languages have the first recognizer only. Words you expect, such as names, count as soon as one recognizer hears them. A name of several words has to be heard as a whole: "Kim" alone doesn't turn anything into "Huijo Kim".
 
 Apple's recognizer was used before. It needed macOS 26, and on the test machine it matched far fewer words of a meeting; see [experiments](../experiments/README.md).
 

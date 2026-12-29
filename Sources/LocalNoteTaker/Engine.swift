@@ -19,6 +19,27 @@ final class Engine: @unchecked Sendable {
     private let alive = OSAllocatedUnfairLock(initialState: 0.0)
     /// When it last got on with anything, for whichever track. A slow Mac may need long for a piece, but not for a word.
     var aliveAt: Double { alive.withLock { $0 } }
+    /// Longer than loading a model or taking in half a minute of sound, for which there's no sign of life.
+    private static let patience = ProcessInfo.processInfo.environment["LNT_PATIENCE"].flatMap(Double.init) ?? 60
+    /// For testing what happens when the library hangs: it does so after this many seconds of its first recording.
+    private static let hangAfter = ProcessInfo.processInfo.environment["LNT_HANG_AFTER"].flatMap(Double.init)
+
+    /// Waits for something that needs the engine, but gives up (nil) once nothing has moved for a minute, neither here nor,
+    /// going by `lastSign`, with whoever asks. The library can hang, and that mustn't cost anybody the note.
+    static func unlessStuck<T: Sendable>(_ what: String, lastSign: @escaping @Sendable () -> Double = { 0 }, _ work: @escaping @Sendable () async -> T) async -> T? {
+        // Given up on before: don't wait as long again for each of the things still to be done, only see whether it's back.
+        if shared.wasStuck.withLock({ $0 }) {
+            guard await Patience.wait(patience / 6, now: { HostClock.now }, lastSign: { 0 }, for: { (try? await shared.run { _ in true }) ?? false }) == true else { return nil }
+            shared.wasStuck.withLock { $0 = false }
+        }
+        let r = await Patience.wait(patience, now: { HostClock.now }, lastSign: { max(lastSign(), shared.aliveAt) }, for: work)
+        if r == nil {
+            log.error("\(what, privacy: .public) hangs, giving up on it")
+            shared.wasStuck.withLock { $0 = true }
+        }
+        return r
+    }
+    private let wasStuck = OSAllocatedUnfairLock(initialState: false)
 
     private init() {
         // Its running commentary is of no interest; failures come back as status codes.
@@ -33,15 +54,26 @@ final class Engine: @unchecked Sendable {
     }
 
     /// Keeps the models in memory until as many `release`s.
-    func retain() { queue.async { self.users += 1 } }
+    func retain() {
+        queue.async { self.users += 1 }
+        if let s = Self.hangAfter { queue.asyncAfter(deadline: .now() + s) { while true { sleep(60) } } }
+    }
     func release() {
         queue.asyncAfter(deadline: .now() + 20) { [self] in
             users -= 1
             if users == 0 { unload() }
         }
     }
-    /// Before the app quits: the graphics driver crashes if models are still around then.
-    func shutDown() { queue.sync { isOver = true; unload() } }
+    /// Before the app quits: the graphics driver crashes if models are still around then. If the engine is too busy to let
+    /// go of them, or stuck, this ends the program right here, without the driver getting a say.
+    func shutDown(code: Int32 = 0) {
+        let done = DispatchSemaphore(value: 0)
+        queue.async { self.isOver = true; self.unload(); done.signal() }
+        if done.wait(timeout: .now() + 5) == .success { return }
+        log.notice("quitting while the engine is busy")
+        fflush(stdout)
+        _exit(code)
+    }
 
     private func unload() {
         for s in diarizing { transcribe_diarize_session_free(s) }

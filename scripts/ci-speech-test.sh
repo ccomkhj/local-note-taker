@@ -43,6 +43,11 @@ echo "=== the same while recording"
 LNT_PACE=2 LNT_BREAK_AFTER=9 "$BIN" --transcribe "$T/mic.wav" "$T/sys.wav" en-US 2>&1 | tee build/logs/speech-break2.txt; check build/logs/speech-break2.txt "${ALL[@]}"
 echo "=== the recognizer leaves out the last sentence"
 LNT_LOSE_AFTER=26.3 "$BIN" --transcribe "$T/mic.wav" "$T/sys.wav" en-US 2>&1 | tee build/logs/speech-lost.txt; check build/logs/speech-lost.txt "${ALL[@]}"
+echo "=== the speech library hangs; the program must end all the same"
+LNT_HANG_AFTER=8 LNT_PATIENCE=12 "$BIN" --transcribe "$T/mic.wav" "$T/sys.wav" en-US > build/logs/speech-hang.txt 2>&1 & P=$!
+for _ in $(seq 90); do kill -0 $P 2>/dev/null || break; sleep 1; done
+kill -9 $P 2>/dev/null && { echo "✗ it didn't end"; bad=1; }
+cat build/logs/speech-hang.txt
 echo "=== ninety seconds of silence before anybody speaks"
 python3 - "$T" <<'P'
 import sys, wave

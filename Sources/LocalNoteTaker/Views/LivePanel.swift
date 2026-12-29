@@ -254,6 +254,26 @@ struct CountdownView: View {
     }
 }
 
+/// Appears when the app is asked to quit and the last words are still being recognized.
+struct FinishingView: View {
+    var quit: () -> Void
+    var body: some View {
+        HStack(spacing: 12) {
+            ProgressView().controlSize(.small)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Finishing your note").fontWeight(.semibold)
+                Text("Quits by itself when it's done.").font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button("Quit Anyway", action: quit).help("Keeps what has been recognized so far. The rest is lost.")
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.regularMaterial)
+        .ignoresSafeArea()
+    }
+}
+
 /// Appears when a call starts and nobody is taking notes.
 struct OfferView: View {
     var app: String

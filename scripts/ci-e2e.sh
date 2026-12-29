@@ -79,6 +79,26 @@ check "a crash doesn't lose the note" "[ $(notes) = 4 ]"
 osascript -e "tell application id \"$ID\" to quit" || true
 sleep 3
 
+# Killed after Stop, while the last words are still coming in: those that came must be there.
+open --env LNT_LATE=60 "$APP" --args --scripted-speech
+sleep 4; /tmp/press chord 40 17; sleep 8; /tmp/press chord 40 17; sleep 5
+pkill -9 -x LocalNoteTaker; sleep 1
+open "$APP" --args --scripted-speech
+sleep 4
+check "words that come after Stop are saved at once" "[ $(notes) = 5 ] && grep -q 'came late' \"$HOME/Meeting Notes/\"*.md"
+osascript -e "tell application id \"$ID\" to quit" || true
+sleep 3
+
+# Quit while a recognizer never answers: it's given up on, and the note is finished without it.
+open --env LNT_LATE=100000 --env LNT_PATIENCE=10 "$APP" --args --scripted-speech
+sleep 4; /tmp/press chord 40 17; sleep 8; /tmp/press chord 40 17; sleep 1
+osascript -e "tell application id \"$ID\" to quit" & sleep 4
+shot 10-quitting
+check "quitting waits for the note, and says so" "osascript -e 'tell application \"System Events\" to exists window \"Finishing the note\" of process \"LocalNoteTaker\"' | grep -q true"
+sleep 25
+check "a recognizer that hangs doesn't cost the note" "[ $(notes) = 6 ] && ! pgrep -x LocalNoteTaker >/dev/null"
+pkill -x LocalNoteTaker # if that went wrong
+
 # A call starts, and nobody has pressed anything.
 rm -f /tmp/call; open "$APP" --args --scripted-speech --pretend-call /tmp/call
 sleep 3; echo Zoom > /tmp/call; sleep 12

@@ -140,16 +140,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         return false
     }
 
-    /// Quitting mid-recording saves the note first.
+    /// Quitting finishes the note first, however long the last words take. Whoever can't wait may quit anyway.
     func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply {
         guard let model, model.recorder.isActive else { return .terminateNow }
         model.showNote = { _ in }
-        Task {
-            if recorder.state == .starting { recorder.toggle() }
-            await recorder.stop()
-            let deadline = Date().addingTimeInterval(20)
-            while recorder.isActive, Date() < deadline { try? await Task.sleep(for: .milliseconds(100)) }
+        var isDone = false
+        func quit() {
+            guard !isDone else { return }
+            isDone = true
+            recorder.save() // nothing to do if the note is finished
             a.reply(toApplicationShouldTerminate: true)
+        }
+        Task {
+            let asked = Date()
+            var notice: NSPanel?
+            if recorder.state == .starting { recorder.toggle() } else { Task { await recorder.stop() } }
+            while recorder.isActive, !isDone {
+                try? await Task.sleep(for: .milliseconds(100))
+                let waited = Date().timeIntervalSince(asked)
+                // Still downloading a model, perhaps: that isn't worth waiting for.
+                if recorder.state == .starting, waited > 20 { break }
+                if notice == nil, waited > 2, recorder.state == .finishing { notice = FloatingPanel("Finishing the note", FinishingView(quit: quit)) }
+            }
+            quit()
         }
         return .terminateLater
     }

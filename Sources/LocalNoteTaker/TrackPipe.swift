@@ -50,8 +50,6 @@ final class TrackPipe: @unchecked Sendable {
 
     /// When the recognizer last gave a sign of life.
     private let progressAt = OSAllocatedUnfairLock(initialState: 0.0)
-    /// Longer than loading a model or taking in half a minute of sound, for which there's no sign of life.
-    private static let patience = 60.0
     /// How much audio the recognizer has been given.
     private var fed = 0.0
     private let levelLock = OSAllocatedUnfairLock(initialState: (level: Float(0), heardAt: -1.0, isMuted: false, loud: 0.0))
@@ -208,23 +206,17 @@ final class TrackPipe: @unchecked Sendable {
             Task { await r.cancel() }
             return true
         }
-        let result = OSAllocatedUnfairLock<Bool?>(initialState: nil)
-        Task {
-            let ok = await r.finish()
-            result.withLock { $0 = ok }
-        }
-        progressAt.withLock { $0 = HostClock.now }
-        while true {
-            if let ok = result.withLock({ $0 }) { return ok }
-            // It may have a lot left to do, or be waiting for the other track. That's no reason to give up as long as the
-            // engine gets on: starting over would only add to the work.
-            if HostClock.now - max(progressAt.withLock { $0 }, Engine.shared.aliveAt) > TrackPipe.patience {
-                log.error("recognizer hangs, giving up on it")
-                Task { await r.cancel() }
-                return false
-            }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
+        // It may have a lot left to do, or be waiting for the other track. That's no reason to give up as long as the
+        // engine gets on: starting over would only add to the work.
+        if let ok = await Engine.unlessStuck("recognizer", lastSign: { [progressAt] in progressAt.withLock { $0 } }, { await r.finish() }) { return ok }
+        Task { await r.cancel() }
+        return false
+    }
+
+    /// Who speaks when, as far as that's known. Without an answer the voice fingerprints decide.
+    private func turns(end: Bool = false) async -> [SpeakerTurn]? {
+        guard let diarizer else { return nil }
+        return await Engine.unlessStuck("diarizer") { await diarizer.turns(end: end) }
     }
 
     func receive(_ x: [Float], hostTime: Double) {
@@ -271,7 +263,7 @@ final class TrackPipe: @unchecked Sendable {
             return (self.history.slice(from: a.start - 1, to: b.end + 1), self.voices, (self.take, self.takeStart), self.words, missed)
         }
         guard let state else { return }
-        if let t = await diarizer?.turns() { state.voices?.turns = t }
+        if let t = await turns() { state.voices?.turns = t }
         for m in state.missed { state.voices?.listen(to: m.stretches, audio: m.audio, start: m.start) }
         let speakers = words.isEmpty ? [] : state.voices?.add(words: words, audio: state.slice.audio, audioStart: state.slice.start)
             ?? [Int](repeating: 0, count: words.count)
@@ -305,7 +297,7 @@ final class TrackPipe: @unchecked Sendable {
         }
         let (rest, voices) = await onQueue { (self.words.isEmpty ? [] : self.missed(from: self.lastWordEnd, to: self.timeline.seconds), self.voices) }
         for m in rest { voices?.listen(to: m.stretches, audio: m.audio, start: m.start) }
-        if let t = await diarizer?.turns(end: true) { voices?.turns = t }
+        if let t = await turns(end: true) { voices?.turns = t }
     }
 
     /// For testing `replayLostEnd`: the first recognizer's words from this time on are lost.

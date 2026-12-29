@@ -134,6 +134,7 @@ enum DevTools {
             ("no-tasks", NSSize(width: 640, height: 400), AnyView(TasksView(model: scratchModel()))),
             ("offer", NSSize(width: 390, height: 66), AnyView(OfferView(app: "Zoom", shortcut: m.settings.shortcut.display, take: {}, dismiss: {}))),
             ("countdown", NSSize(width: 390, height: 66), AnyView(CountdownView(recorder: m.recorder))),
+            ("finishing", NSSize(width: 390, height: 66), AnyView(FinishingView(quit: {}))),
             ("template", NSSize(width: 640, height: 560), AnyView(TemplateEditor(model: m) {})),
             ("live", NSSize(width: 370, height: 340), AnyView(LivePanel(model: m, recorder: m.recorder, settings: m.settings))),
             ("setup", NSSize(width: 600, height: 560), AnyView(SetupView(model: m, settings: m.settings) {})),
@@ -172,6 +173,8 @@ enum DevTools {
 final class ScriptedRecognizer: Recognizer, @unchecked Sendable {
     static let isOn = CommandLine.arguments.contains("--scripted-speech")
     private static let script = ["This is a test.", "Every line stands for two seconds of sound.", "Nothing here was really recognized.", "The timing is real, though."]
+    /// Recognizes one more line at the end, some seconds after having been asked to finish, and then takes this many more.
+    private static let late = ProcessInfo.processInfo.environment["LNT_LATE"].flatMap(Double.init)
     private let queue = DispatchQueue(label: "scripted")
     private let onWords: OnWords, onPartial: OnPartial
     private var fed = 0, start = 0, loud = 0, line = 0
@@ -198,6 +201,12 @@ final class ScriptedRecognizer: Recognizer, @unchecked Sendable {
     func finish() async -> Bool {
         let t = await withCheckedContinuation { c in queue.async { [self] in emit(); c.resume(returning: last) } }
         await t?.value
+        if let late = Self.late {
+            try? await Task.sleep(for: .seconds(2))
+            let end = queue.sync { Double(fed) / 16000 }
+            await onWords(Word.split(" These words came late.", max(0, end - 1), end))
+            try? await Task.sleep(for: .seconds(late))
+        }
         return true
     }
     func cancel() async {}

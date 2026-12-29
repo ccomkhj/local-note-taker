@@ -20,7 +20,12 @@ ID=com.localnotetaker.app
 DEST="/Applications"
 [ -w "$DEST" ] || { DEST="$HOME/Applications"; mkdir -p "$DEST"; }
 osascript -e "if application id \"$ID\" is running then tell application id \"$ID\" to quit" >/dev/null 2>&1 || true
-for _ in $(seq 20); do pgrep -x LocalNoteTaker >/dev/null || break; sleep 1; done
+for i in $(seq 600); do # it finishes the note it's working on first
+    pgrep -x LocalNoteTaker >/dev/null || break
+    [ "$i" != 10 ] || echo "Waiting for Local Note Taker to finish a note and quit…"
+    [ "$i" != 600 ] || fail "Local Note Taker is still running. Quit it, then run this again."
+    sleep 1
+done
 if [ -d "$DEST/Local Note Taker.app" ] && codesign -dv "build/Local Note Taker.app" 2>&1 | grep -q 'Signature=adhoc'; then
     # Unsigned builds look like a different app each time, and the old permissions would sit there switched on but dead.
     tccutil reset Microphone $ID >/dev/null 2>&1 || true

@@ -231,7 +231,8 @@ final class Recorder: ObservableObject {
 
     private func findLanguage(_ pipe: TrackPipe) async {
         let audio = await pipe.recentAudio(20)
-        let scores = (try? await Transcriber.confidence(audio, among: settings.languages)) ?? []
+        let among = settings.languages
+        let scores = await Engine.unlessStuck("language check") { (try? await Transcriber.confidence(audio, among: among)) ?? [] } ?? []
         let best = Task.isCancelled ? language : LanguageGuess.choose(current: language, scores: scores)
         log.info("language: \(scores.map { "\($0.language) \($0.confidence)" }.joined(separator: ", "), privacy: .public) -> \(best, privacy: .public)")
         guard best != language else { return }
@@ -292,11 +293,22 @@ final class Recorder: ObservableObject {
             systemVoices = u.voices
             talked(on: .system)
         }
-        guard state != .finishing, var t = transcript else { return }
+        guard var t = transcript else { return }
         Assembler.live(&t, mic: micWords, micVoices: micVoices, system: systemWords, systemVoices: systemVoices, book: voices(), myName: settings.displayName)
-        t.duration = elapsed
+        if state != .finishing { t.duration = elapsed }
         transcript = t
         dirty = true
+        if state == .finishing { save() } // no ticker any more, and finishing can take minutes
+    }
+
+    /// Writes down what there is so far, the text field included. Whatever happens next can only cost words that are still
+    /// being recognized.
+    func save() {
+        guard var t = transcript else { return }
+        var d = draft
+        if let j = d.take() { t.jottings.append(j) }
+        dirty = false
+        try? store.save(t)
     }
 
     private func startTicker() {
@@ -312,7 +324,7 @@ final class Recorder: ObservableObject {
                 if l != meters.levels { meters.levels = l }
                 if n % 10 == 0, state == .recording { guessLanguage(minimum: LanguageGuess.enough) }
                 if n % 20 == 0 { await checkCall() }
-                if n % 100 == 0, dirty, let t = transcript { dirty = false; try? store.save(t) } // survives a crash
+                if n % 100 == 0, dirty { save() } // survives a crash
             }
         }
     }
@@ -374,6 +386,8 @@ final class Recorder: ObservableObject {
         stoppingIn = nil
         ticker?.cancel()
         var duration = HostClock.now - origin
+        transcript?.duration = duration
+        save()
         await closeCaptures()
         guessLanguage(minimum: 1.5) // a short recording may end before there was enough to go by
         await guessing?.value
@@ -410,7 +424,7 @@ final class Recorder: ObservableObject {
         onFinished(t, me)
     }
 
-    /// Waits for the last words. A stuck recognizer can't cost you the note: each pipe gives up on it by itself.
+    /// Waits for the last words. A stuck engine can't cost you the note: each pipe gives up on it by itself.
     private func finishRecognition() async {
         await withTaskGroup(of: Void.self) { g in for p in pipes.values { g.addTask { await p.finish() } } }
     }
